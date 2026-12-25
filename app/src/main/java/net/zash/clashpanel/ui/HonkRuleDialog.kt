@@ -29,12 +29,15 @@ import net.zash.clashpanel.i18n.t
 /**
  * 1.5.25: web-panel "new rule" dialog shared by connections + rules pages
  * (honk only). Basis / outbound (searchable, built-in vs groups) / insert
- * position / preview; Cancel / Apply now / Stage for later.
+ * position / preview; Cancel / Apply (staging removed in 1.5.30).
+ * 1.5.30 (HarmonyOS 1.5.28): every surface inside is forced opaque — the
+ * glass palette's translucent sheet/chip let page text bleed through.
  */
 @Composable
 fun HonkRuleDialog(vm: MainViewModel) {
     val bases = vm.ruleDialogBases ?: return
     val ex = LocalExtra.current
+    val opaqueChip = ex.chip.copy(alpha = 1f)
     var basisIdx by remember(bases) { mutableStateOf(0) }
     var outbound by remember(bases) { mutableStateOf("") }
     var outbounds by remember(bases) { mutableStateOf(listOf("direct", "block")) }
@@ -81,7 +84,7 @@ fun HonkRuleDialog(vm: MainViewModel) {
     val filtered = outbounds.filter { filter.isBlank() || it.contains(filter.trim(), true) }
 
     Dialog(onDismissRequest = { close() }) {
-        Surface(shape = RoundedCornerShape(24.dp), color = sheetColor()) {
+        Surface(shape = RoundedCornerShape(24.dp), color = sheetColor().copy(alpha = 1f)) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -103,6 +106,9 @@ fun HonkRuleDialog(vm: MainViewModel) {
                         },
                         singleLine = true,
                         isError = manualInput.isNotBlank() && !conditionValid,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = opaqueChip, unfocusedContainerColor = opaqueChip,
+                        ),
                     )
                     if (manualInput.isNotBlank() && !conditionValid) {
                         Text(t("rule_input_invalid"), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -114,7 +120,7 @@ fun HonkRuleDialog(vm: MainViewModel) {
                         Text(t("rule_outbound"), fontSize = 13.sp, color = ex.subtle)
                         Row(
                             Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp))
-                                .background(ex.chip).clickable { pickerOpen = !pickerOpen }
+                                .background(opaqueChip).clickable { pickerOpen = !pickerOpen }
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -140,12 +146,15 @@ fun HonkRuleDialog(vm: MainViewModel) {
 
                 if (pickerOpen) {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.chip).padding(10.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(opaqueChip).padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         OutlinedTextField(
                             filter, { filter = it }, Modifier.fillMaxWidth(),
                             placeholder = { Text(t("rule_search_outbound")) }, singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = opaqueChip, unfocusedContainerColor = opaqueChip,
+                            ),
                         )
                         LazyColumn(Modifier.heightIn(max = 260.dp)) {
                             items(filtered, key = { it }) { name ->
@@ -162,7 +171,7 @@ fun HonkRuleDialog(vm: MainViewModel) {
                                     }
                                     Row(
                                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                            .background(if (outbound == name) ex.chip else androidx.compose.ui.graphics.Color.Transparent)
+                                            .background(if (outbound == name) opaqueChip else androidx.compose.ui.graphics.Color.Transparent)
                                             .clickable { outbound = name; pickerOpen = false }
                                             .padding(horizontal = 10.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -199,11 +208,6 @@ fun HonkRuleDialog(vm: MainViewModel) {
                         enabled = outbound.isNotBlank() && conditionValid && !busy,
                         colors = primaryButtonColors(),
                     ) { Text(t("rule_apply")) }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        { vm.stageRule(makeInsert()); close() },
-                        enabled = outbound.isNotBlank() && conditionValid && !busy,
-                    ) { Text(t("rule_stage")) }
                 }
             }
         }

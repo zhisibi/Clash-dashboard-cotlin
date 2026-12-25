@@ -13,6 +13,7 @@ import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import net.zash.clashpanel.i18n.t
 import java.util.concurrent.TimeUnit
 
 /**
@@ -130,7 +131,19 @@ class HonkCoreApi(backend: Backend) : CoreApi(backend) {
 
     private fun toError(r: RawResp): ApiException {
         val root = runCatching { json.parseToJsonElement(r.text).jsonObject }.getOrNull()
-        val msg = root?.obj("error")?.s("message") ?: ""
+        var msg = root?.obj("error")?.s("message") ?: ""
+        // 1.5.30 (HarmonyOS 1.5.28): config-write refusals carry
+        // details.reason and validation diagnostics; surface them instead
+        // of a bare HTTP status line.
+        val details = root?.obj("error")?.obj("details")
+        if (details != null) {
+            val reason = details.s("reason")
+            if (reason.isNotEmpty()) msg = (if (msg.isNotEmpty()) "$msg " else "") + "($reason)"
+            val diag = details.arr("diagnostics")?.firstNotNullOfOrNull {
+                (it as? JsonObject)?.s("message")?.ifBlank { null }
+            }
+            if (diag != null) msg = (if (msg.isNotEmpty()) "$msg: " else "") + diag
+        }
         return ApiException(r.code, msg.ifBlank { "HTTP ${r.code}" })
     }
 
@@ -864,23 +877,72 @@ class HonkCoreApi(backend: Backend) : CoreApi(backend) {
         return names
     }
 
+    /**
+     * Transform the config source that holds the routing block, validate,
+     * then PUT with If-Match; the PUT itself activates + reloads server-side.
+     * 1.5.30 (HarmonyOS 1.5.28): the routing block may live in an include,
+     * and a main file that declares a listener secret is read-only +
+     * redacted in the listing — writing only ever targeted main, so Apply
+     * always refused there. Pick the first writable, unredacted source
+     * carrying routing (main preferred); when none qualifies, report the
+     * real read_only_reason in plain language.
+     */
     private suspend fun writeMainConfig(transform: (String) -> DaeModeWrite) {
-        val main = mainConfigSource() ?: throw ApiException(0, "no config source")
-        if (!main.b("writable")) throw ApiException(0, "config is read-only")
-        val content = main.s("content")
-        if (content.isEmpty() || content.contains("<redacted>")) {
-            throw ApiException(0, "config content is redacted")
+        val sources = nConfigSources()
+        if (sources.isEmpty()) throw ApiException(0, t("rule_write_no_source"))
+        var target: JsonObject? = null
+        var routingSeen: JsonObject? = null
+        for (s in sources) {
+            val c = s.s("content")
+            if (c.isEmpty() || !hasRoutingBlock(c)) continue
+            if (routingSeen == null || s.s("kind") == "main") routingSeen = s
+            if (s.b("writable") && !c.contains("<redacted>")) {
+                if (target == null || s.s("kind") == "main") target = s
+                if (s.s("kind") == "main") break
+            }
         }
+        if (target == null) {
+            val seen = routingSeen ?: throw ApiException(0, t("rule_write_no_routing"))
+            val reason = seen.s("read_only_reason")
+            throw ApiException(0, when {
+                reason == "listener_secret_source" || reason == "listener_secret_in_content" ||
+                    seen.s("content").contains("<redacted>") -> t("rule_write_readonly_secret")
+                reason == "writes_disabled" -> t("rule_write_readonly_disabled")
+                else -> t("rule_write_readonly", reason.ifEmpty { "read-only" })
+            })
+        }
+        val content = target.s("content")
         val w = transform(content)
-        if (!w.ok) throw ApiException(0, w.error)
+        if (!w.ok) throw ApiException(0, when {
+            w.error == "no routing block in config" -> t("rule_write_no_routing")
+            // outbound-mode catch-all only: no valid insertion point
+            w.error.contains("interleaved") -> t("rule_write_must_interleaved")
+            else -> w.error
+        })
         if (w.text == content) return
-        // full validation before anything is written
+        val bodyText = buildJsonObject { put("content", w.text) }.toString()
+        // honk caps HTTP JSON bodies at 64 KiB (config.max_bytes 61440)
+        if (bodyText.length > 61440) throw ApiException(0, t("rule_write_too_large"))
+        // Validate: main target keeps the proven full-mode single-document
+        // check (full mode follows includes from disk). An include target
+        // cannot be the full-mode entry document, and redacted text would
+        // poison full validation, so syntax-check the target only — PUT
+        // admission still runs the full candidate check server-side.
         val vBody = buildJsonObject {
-            put("mode", "full")
-            putJsonArray("sources") {
-                add(buildJsonObject {
-                    put("id", main.s("id")); put("path", main.s("path")); put("content", w.text)
-                })
+            if (target.s("kind") == "main") {
+                put("mode", "full")
+                putJsonArray("sources") {
+                    add(buildJsonObject {
+                        put("id", target.s("id")); put("path", target.s("path")); put("content", w.text)
+                    })
+                }
+            } else {
+                put("mode", "syntax")
+                putJsonArray("sources") {
+                    add(buildJsonObject {
+                        put("id", target.s("id")); put("content", w.text)
+                    })
+                }
             }
         }
         val v = hObj("POST", "/config/validate", vBody.toString(), 60_000)
@@ -888,13 +950,12 @@ class HonkCoreApi(backend: Backend) : CoreApi(backend) {
             val msg = v.arr("diagnostics")?.firstNotNullOfOrNull {
                 (it as? JsonObject)?.s("message")?.ifBlank { null }
             } ?: ""
-            throw ApiException(0, "config validation failed" + if (msg.isNotEmpty()) ": $msg" else "")
+            throw ApiException(0, t("rule_write_validate_failed", msg.ifEmpty { "valid=false" }))
         }
         val headers = mutableMapOf<String, String>()
-        val sha = main.s("content_sha256")
+        val sha = target.s("content_sha256")
         if (sha.isNotEmpty()) headers["If-Match"] = "\"$sha\""
-        val r = hCall("PUT", "/config/sources/" + enc(main.s("id")),
-            buildJsonObject { put("content", w.text) }.toString(), 60_000, headers)
+        val r = hCall("PUT", "/config/sources/" + enc(target.s("id")), bodyText, 60_000, headers)
         val op = runCatching { json.parseToJsonElement(r.text).jsonObject }.getOrNull()
         val opId = op?.s("operation_id") ?: ""
         if (opId.isNotEmpty()) waitOp(opId, 120_000)

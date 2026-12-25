@@ -519,13 +519,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The honk adapter of the active backend, or null for clash backends. */
     fun honkApi(): HonkCoreApi? = api as? HonkCoreApi
 
-    // ----- honk new-rule dialog + staged rules (1.5.25) -----
+    // ----- honk new-rule dialog (1.5.25; staging removed in 1.5.30) -----
     var ruleDialogBases by mutableStateOf<List<net.zash.clashpanel.data.RuleBasis>?>(null)
     var ruleDialogCurrent by mutableStateOf("")
     var ruleDialogMatched by mutableStateOf("")
     /** 1.5.26: true when opened from the rules-page menu (basis typed by hand). */
     var ruleDialogManual by mutableStateOf(false)
-    var honkStaged by mutableStateOf<List<net.zash.clashpanel.data.RoutingInsert>>(emptyList())
 
     fun openRuleDialog(bases: List<net.zash.clashpanel.data.RuleBasis>, current: String, matched: String) {
         ruleDialogBases = bases; ruleDialogCurrent = current; ruleDialogMatched = matched
@@ -540,27 +539,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ruleDialogManual = true
     }
 
-    fun stageRule(ins: net.zash.clashpanel.data.RoutingInsert) {
-        honkStaged = honkStaged + ins
-        toast(t("rule_staged_ok"))
-    }
-
     fun applyRuleNow(ins: net.zash.clashpanel.data.RoutingInsert, onDone: (Boolean) -> Unit) {
         val api = honkApi() ?: return
         viewModelScope.launch {
             val ok = run(t("rule_new"), null) { api.nInsertRules(listOf(ins)) }
             if (ok) { toast(t("rule_applied_ok")); refreshRules() }
             onDone(ok)
-        }
-    }
-
-    fun applyStagedRules() {
-        val api = honkApi() ?: return
-        if (honkStaged.isEmpty()) return
-        val staged = honkStaged
-        viewModelScope.launch {
-            val ok = run(t("rule_new"), null) { api.nInsertRules(staged) }
-            if (ok) { honkStaged = emptyList(); toast(t("rule_applied_ok")); refreshRules() }
         }
     }
 

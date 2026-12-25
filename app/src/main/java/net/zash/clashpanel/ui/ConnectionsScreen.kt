@@ -78,13 +78,6 @@ fun ConnectionsHeader(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SegTabs(listOf(t("seg_active", vm.activeConns.size), t("seg_closed", vm.closedConns.size), t("seg_all")), ui.connTab, { ui.connTab = it }, dense = true)
             Spacer(Modifier.weight(1f))
-            if (vm.honkStaged.isNotEmpty()) {
-                Button({ vm.applyStagedRules() }, colors = primaryButtonColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text(t("rule_apply_staged", vm.honkStaged.size), fontSize = 13.sp)
-                }
-                Spacer(Modifier.width(8.dp))
-            }
             Column(Modifier.padding(start = 6.dp), horizontalAlignment = Alignment.End) {
                 Text("↑ ${fmtBytes(vm.connTotalUp)}", fontSize = 11.sp, color = ex.upText, maxLines = 1)
                 Text("↓ ${fmtBytes(vm.connTotalDown)}", fontSize = 11.sp, color = ex.downText, maxLines = 1)

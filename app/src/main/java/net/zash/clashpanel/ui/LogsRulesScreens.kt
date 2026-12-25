@@ -142,12 +142,6 @@ fun RulesHeader(vm: MainViewModel) {
         // honk has no rule providers: no segment switch there
         if (!vm.isHonk) SegTabs(listOf(t("seg_rules", vm.rules.size), t("seg_rule_providers", vm.ruleProviders.size)), ui.ruleTab, { ui.ruleTab = it }, dense = true)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (vm.honkStaged.isNotEmpty()) {
-                Button({ vm.applyStagedRules() }, colors = primaryButtonColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text(t("rule_apply_staged", vm.honkStaged.size), fontSize = 13.sp)
-                }
-            }
             SearchBox(ui.ruleQuery, { ui.ruleQuery = it }, t("search_regex"), Modifier.weight(1f), dense = true,
                 focusTick = vm.searchFocusTick, focusActive = vm.tab == 4)
             Box {

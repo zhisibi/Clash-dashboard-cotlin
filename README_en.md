@@ -2,7 +2,7 @@
 
 English · [简体中文](README.md)
 
-A native Android dashboard written in **Kotlin + Jetpack Compose** for the `external-controller` RESTful API of mihomo-compatible cores, with support for the honk native API. Look and features match Mimi Panel for HarmonyOS 1.5.24 (frosted glass, immersive light, accent colors, swipe between pages, pull to refresh, Chinese/English UI).
+A native Android dashboard written in **Kotlin + Jetpack Compose** for the `external-controller` RESTful API of mihomo-compatible cores, with support for the honk native API. Look and features match Mimi Panel for HarmonyOS 1.5.30 (frosted glass, immersive light, accent colors, swipe between pages, pull to refresh, Chinese/English UI).
 
 > The app **contains no core** and never starts any service or VPN. It needs a backend that is already running (a core on your router or a LAN computer, or the external controller exposed by a client on the phone). This app provides no proxy service, servers, nodes or subscription content.
 
@@ -10,12 +10,17 @@ A native Android dashboard written in **Kotlin + Jetpack Compose** for the `exte
 | --- | --- |
 | App name | Mimi Panel (Chinese 咪咪面板) |
 | Package | `com.mimipanel.andriod` (same for the GitHub and Huawei AppGallery builds; 1.2.10 and earlier used `net.zash.clashpanel`, so uninstall the old app first) |
-| Version | 1.5.24 (versionCode 1062400) |
+| Version | 1.5.30 (versionCode 1063000) |
 | Requirements | Android 8.0+ (minSdk 26, targetSdk 35); real-time frosted blur needs Android 12+ |
 | Permissions | `android.permission.INTERNET` only |
 | UI languages | Simplified Chinese, English (Settings → Language, can follow the system) |
 
 ## Changelog
+
+### 1.5.30
+- **New-rule staging removed**: the dialog keeps only Cancel / Apply, and the staged-apply buttons on the connections and rules pages are gone; Apply writes and reloads immediately
+- **HarmonyOS 1.5.28 write fixes**: rule writes now pick the writable, unredacted config source that holds routing (a main file with a listener secret is read-only/redacted; routing in an include is writable), validation picks full/syntax by target, configs over ~60KB are called out up front; write refusals show the real reason (read-only reason / validation diagnostics / backend details) instead of a generic connection failure; the new-rule dialog surfaces are forced opaque so page text no longer bleeds through the glass
+- **HarmonyOS 1.5.29 interleaved-must fix**: with must rules interleaved among ordinary ones all three insert positions (before matched / bottom / top) write fine; "top" lands after the leading must run and later must rules keep their place; quoted outbound names are recognised as must; the global outbound rule explains itself when no valid insertion point exists
 
 ### 1.5.24
 - **Aligned with HarmonyOS 1.5.24** (Android was at 1.4.21; this release brings over the applicable 1.5.0-1.5.24 changes)

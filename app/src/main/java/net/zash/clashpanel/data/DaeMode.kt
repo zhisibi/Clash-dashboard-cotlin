@@ -158,6 +158,17 @@ private fun scanLines(text: String, start: Int, end: Int): List<LineRec> {
 private fun markIndex(line: String): Int =
     MARKS.map { line.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: -1
 
+/** True when the text carries a top-level routing block (1.5.30). */
+fun hasRoutingBlock(text: String): Boolean = routingBlock(text) != null
+
+/**
+ * True when the text after a rule's arrow carries the (must) attribute,
+ * for plain and quoted targets alike: `direct (must)`, `'my group'(must)`
+ * (1.5.30, HarmonyOS 1.5.29).
+ */
+private fun isMustAfterArrow(after: String): Boolean =
+    Regex("^\\s*(?:'[^']*'|\"[^\"]*\"|\\S+)\\s*\\(\\s*must\\b").containsMatchIn(after)
+
 /** Target of the marked catch-all rule ('' = none / auto, 'direct' allowed). */
 fun readModeTarget(text: String): String {
     val block = routingBlock(text) ?: return ""
@@ -225,7 +236,7 @@ fun writeModeTarget(text: String, target: String): DaeModeWrite {
         }
         val arrow = chunkText.lastIndexOf("->")
         val isRule = arrow >= 0
-        val isMust = isRule && Regex("^\\s*\\S+\\s*\\(\\s*must\\b").containsMatchIn(chunkText.substring(arrow + 2))
+        val isMust = isRule && isMustAfterArrow(chunkText.substring(arrow + 2))
         chunks += Chunk(end, isRule, isMust)
         idx = j
     }
@@ -298,27 +309,24 @@ fun insertRoutingRules(text: String, inserts: List<RoutingInsert>): DaeModeWrite
             }
             val arrow = chunkText.lastIndexOf("->")
             val isRule = arrow >= 0
-            val isMust = isRule && Regex("^\\s*\\S+\\s*\\(\\s*must\\b")
-                .containsMatchIn(chunkText.substring(arrow + 2))
+            val isMust = isRule && isMustAfterArrow(chunkText.substring(arrow + 2))
             chunks += Chunk(first.start, end, isRule, isMust,
                 Regex("^\\s*fallback\\s*:").containsMatchIn(chunkText), chunkText.toString())
             idx = j
         }
         if (indent.isEmpty()) indent = "    "
+        // top = after the leading must run (1.5.30, HarmonyOS 1.5.29).
+        // Must rules may also appear later, interleaved with ordinary ones
+        // (a common authored layout); that only ends the leading run — it
+        // must not refuse the insert, and bottom / beforeMatched never
+        // depended on it at all. Later must rules keep their authored
+        // position and relative order.
         var topPos = block.start
         if (topPos < cur.length && cur[topPos] == '\n') topPos++
-        var seenOrdinary = false
         for (ch in chunks) {
             if (!ch.isRule) continue
-            if (ch.isMust) {
-                if (seenOrdinary) {
-                    return DaeModeWrite(false,
-                        error = "must rules are interleaved with ordinary rules; refusing to insert")
-                }
-                topPos = ch.end
-            } else {
-                seenOrdinary = true
-            }
+            if (!ch.isMust) break
+            topPos = ch.end
         }
         var insertPos = topPos
         if (ins.position == "bottom") {

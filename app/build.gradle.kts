@@ -23,8 +23,8 @@ android {
         applicationId = "com.mimipanel.andriod"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1062700
-        versionName = "1.5.27"
+        versionCode = 1063000
+        versionName = "1.5.30"
     }
 
     signingConfigs {
