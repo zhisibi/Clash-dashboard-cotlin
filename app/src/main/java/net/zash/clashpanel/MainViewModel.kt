@@ -523,10 +523,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var ruleDialogBases by mutableStateOf<List<net.zash.clashpanel.data.RuleBasis>?>(null)
     var ruleDialogCurrent by mutableStateOf("")
     var ruleDialogMatched by mutableStateOf("")
+    /** 1.5.26: true when opened from the rules-page menu (basis typed by hand). */
+    var ruleDialogManual by mutableStateOf(false)
     var honkStaged by mutableStateOf<List<net.zash.clashpanel.data.RoutingInsert>>(emptyList())
 
     fun openRuleDialog(bases: List<net.zash.clashpanel.data.RuleBasis>, current: String, matched: String) {
         ruleDialogBases = bases; ruleDialogCurrent = current; ruleDialogMatched = matched
+        ruleDialogManual = false
+    }
+
+    /** Rules-page menu entry: no hit rule, basis value is typed in the dialog. */
+    fun openManualRuleDialog() {
+        ruleDialogBases = listOf("domain_full", "domain_suffix", "domain_keyword", "dip", "sip")
+            .map { net.zash.clashpanel.data.RuleBasis(it, "") }
+        ruleDialogCurrent = ""; ruleDialogMatched = ""
+        ruleDialogManual = true
     }
 
     fun stageRule(ins: net.zash.clashpanel.data.RoutingInsert) {

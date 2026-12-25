@@ -153,6 +153,10 @@ fun RulesHeader(vm: MainViewModel) {
             Box {
                 RoundIconButton(Icons.Outlined.Tune, dense = true) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
+                    // rule writing goes through the honk native API; clash backends
+                    // have no rule-write endpoint, so no entry there (1.5.26)
+                    if (vm.isHonk) DropdownMenuItem(text = { Text(t("rule_new")) }, leadingIcon = { Icon(Icons.Outlined.Add, null) },
+                        onClick = { menu = false; vm.openManualRuleDialog() })
                     DropdownMenuItem(text = { Text(t("show_hit_counts")) }, onClick = { vm.showRuleHits = !vm.showRuleHits; vm.savePrefs() },
                         trailingIcon = { Checkbox(vm.showRuleHits, null, colors = accentCheckboxColors()) })
                     DropdownMenuItem(text = { Text(t("act_refresh")) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menu = false; vm.refreshRules() })

@@ -23,9 +23,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import net.zash.clashpanel.MainViewModel
 import net.zash.clashpanel.data.RoutingInsert
+import net.zash.clashpanel.data.manualRuleCondition
 import net.zash.clashpanel.i18n.t
-
-private val POSITIONS = listOf("beforeMatched", "bottom", "top")
 
 /**
  * 1.5.25: web-panel "new rule" dialog shared by connections + rules pages
@@ -45,6 +44,11 @@ fun HonkRuleDialog(vm: MainViewModel) {
     var busy by remember(bases) { mutableStateOf(false) }
     var firstRule by remember(bases) { mutableStateOf("") }
     var fallbackLine by remember(bases) { mutableStateOf("") }
+    var manualInput by remember(bases) { mutableStateOf("") }
+    val manual = vm.ruleDialogManual
+    // no hit rule (menu entry): "before matched" does not apply, default bottom
+    val positions = if (vm.ruleDialogMatched.isBlank()) listOf("bottom", "top")
+        else listOf("beforeMatched", "bottom", "top")
 
     LaunchedEffect(bases) {
         val api = vm.honkApi() ?: return@LaunchedEffect
@@ -57,12 +61,21 @@ fun HonkRuleDialog(vm: MainViewModel) {
     }
 
     fun close() { vm.ruleDialogBases = null }
-    fun condition() = bases.getOrNull(basisIdx)?.condition ?: ""
-    fun makeInsert() = RoutingInsert(condition(), outbound, POSITIONS[posIdx], vm.ruleDialogMatched)
-    val posLabels = listOf(t("rule_pos_before"), t("rule_pos_bottom"), t("rule_pos_top"))
-    val posHint = when (posIdx) {
-        0 -> t("rule_pos_before_hint") + if (vm.ruleDialogMatched.isNotBlank()) " " + vm.ruleDialogMatched else ""
-        1 -> t("rule_pos_bottom_hint") + if (fallbackLine.isNotBlank()) " $fallbackLine" else ""
+    val basisKind = bases.getOrNull(basisIdx)?.kind ?: ""
+    fun condition() = if (manual) manualRuleCondition(basisKind, manualInput) ?: ""
+        else bases.getOrNull(basisIdx)?.condition ?: ""
+    val conditionValid = condition().isNotBlank()
+    fun makeInsert() = RoutingInsert(condition(), outbound, positions[posIdx], vm.ruleDialogMatched)
+    val posLabels = positions.map {
+        when (it) {
+            "beforeMatched" -> t("rule_pos_before")
+            "bottom" -> t("rule_pos_bottom")
+            else -> t("rule_pos_top")
+        }
+    }
+    val posHint = when (positions[posIdx]) {
+        "beforeMatched" -> t("rule_pos_before_hint") + if (vm.ruleDialogMatched.isNotBlank()) " " + vm.ruleDialogMatched else ""
+        "bottom" -> t("rule_pos_bottom_hint") + if (fallbackLine.isNotBlank()) " $fallbackLine" else ""
         else -> t("rule_pos_top_hint") + if (firstRule.isNotBlank()) " $firstRule" else ""
     }
     val filtered = outbounds.filter { filter.isBlank() || it.contains(filter.trim(), true) }
@@ -82,6 +95,19 @@ fun HonkRuleDialog(vm: MainViewModel) {
                     bases.mapIndexed { i, b -> i to t("rule_basis_" + b.kind) },
                     { basisIdx = it }, Modifier.fillMaxWidth(),
                 )
+                if (manual) {
+                    OutlinedTextField(
+                        manualInput, { manualInput = it }, Modifier.fillMaxWidth(),
+                        placeholder = {
+                            Text(t(if (basisKind == "dip" || basisKind == "sip") "rule_input_ip" else "rule_input_domain"))
+                        },
+                        singleLine = true,
+                        isError = manualInput.isNotBlank() && !conditionValid,
+                    )
+                    if (manualInput.isNotBlank() && !conditionValid) {
+                        Text(t("rule_input_invalid"), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -155,7 +181,7 @@ fun HonkRuleDialog(vm: MainViewModel) {
 
                 Text(posHint, fontSize = 13.sp, color = ex.subtle)
                 Text(
-                    condition() + if (outbound.isBlank()) "" else " -> $outbound",
+                    condition().ifBlank { "—" } + if (outbound.isBlank()) "" else " -> $outbound",
                     fontSize = 14.sp, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -170,13 +196,13 @@ fun HonkRuleDialog(vm: MainViewModel) {
                                 if (ok) close()
                             }
                         },
-                        enabled = outbound.isNotBlank() && !busy,
+                        enabled = outbound.isNotBlank() && conditionValid && !busy,
                         colors = primaryButtonColors(),
                     ) { Text(t("rule_apply")) }
                     Spacer(Modifier.width(8.dp))
                     TextButton(
                         { vm.stageRule(makeInsert()); close() },
-                        enabled = outbound.isNotBlank() && !busy,
+                        enabled = outbound.isNotBlank() && conditionValid && !busy,
                     ) { Text(t("rule_stage")) }
                 }
             }
