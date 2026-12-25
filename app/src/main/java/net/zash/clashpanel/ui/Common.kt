@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
@@ -100,6 +101,18 @@ fun Card0(
         m = m.combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick)
     }
     Column(m, content = content)
+}
+
+/** 1.5.27: honk "new rule from this row" ⊕ — 44 dp round button, soft accent fill (same as HarmonyOS). */
+@Composable
+fun AddRuleButton(onClick: () -> Unit) {
+    val ex = LocalPal.current
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(ex.accentSoft).clickableNoRipple(onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Outlined.Add, t("rule_new"), Modifier.size(22.dp), tint = ex.accentUi)
+    }
 }
 
 @Composable

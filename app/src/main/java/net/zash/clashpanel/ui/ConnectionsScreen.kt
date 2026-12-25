@@ -162,22 +162,13 @@ private fun ConnCard(vm: MainViewModel, c: Connection, compact: Boolean, onClick
     var menu by remember(c.id) { mutableStateOf(false) }
     Box {
     Card0(Modifier.fillMaxWidth().secondaryClick { menu = true }, onClick = onClick, kind = GlassKind.Row) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 10.dp, top = if (compact) 8.dp else 12.dp, bottom = if (compact) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${c.meta.displayHost}:${c.meta.destinationPort}", Modifier.weight(1f),
                     fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (vm.isHonk) {
-                    Icon(Icons.Outlined.AddCircleOutline, t("rule_new"),
-                        Modifier.size(20.dp).clickableNoRipple {
-                            vm.openRuleDialog(
-                                ruleBases(c.meta.host, c.meta.destinationIP, c.meta.sourceIP),
-                                c.chains.firstOrNull() ?: "", c.rulePayload,
-                            )
-                        }, tint = ex.subtle)
-                    Spacer(Modifier.width(10.dp))
-                }
                 if (c.closedAt == 0L) {
                     Icon(Icons.Outlined.Close, t("close"), Modifier.size(20.dp).clickableNoRipple { vm.closeConn(c.id) }, tint = ex.subtle)
                 }
@@ -213,6 +204,17 @@ private fun ConnCard(vm: MainViewModel, c: Connection, compact: Boolean, onClick
                     Text(if (age < 0) "—" else fmtDuration(age), fontSize = 12.sp, color = ex.subtle)
                 }
             }
+        }
+        // 1.5.27: ⊕ at the card's right end, vertically centred
+        if (vm.isHonk) {
+            Spacer(Modifier.width(8.dp))
+            AddRuleButton {
+                vm.openRuleDialog(
+                    ruleBases(c.meta.host, c.meta.destinationIP, c.meta.sourceIP),
+                    c.chains.firstOrNull() ?: "", c.rulePayload,
+                )
+            }
+        }
         }
     }
     DropdownMenu(menu, { menu = false }) {

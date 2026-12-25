@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
@@ -267,17 +268,22 @@ private fun rememberMainState(vm: MainViewModel): MainState {
     val vis = visiblePages(vm)
     val pager = rememberPagerState(initialPage = vis.indexOf(vm.tab).coerceAtLeast(0)) { vis.size }
     val ms = remember(pager) { MainState(pager) }
-    // pager position -> view model page id (tap or swipe); the bar expands after a page change
+    // pager position -> view model page id (tap or swipe); the bar expands after a page change.
+    // 1.5.27: wide screens don't use the pager at all (mouse drag / focus bring-into-view pulled it
+    // half-way and neighbouring pages peeked in), so both sync directions are narrow-only.
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { pos ->
+            if (vm.winW >= 840) return@collect
             val id = vis.getOrElse(pos) { 0 }
             if (vm.tab != id) { vm.tab = id; ms.sweepKey++ }
             vm.expandNav()
         }
     }
-    // view model -> pager (e.g. the failure banner opens Settings); instant jump while motion is off
+    // view model -> pager (e.g. the failure banner opens Settings); instant jump while motion is off.
+    // Also re-syncs the pager when the window shrinks back to narrow.
     val motionOn = LocalMotion.current
-    LaunchedEffect(vm.tab) {
+    LaunchedEffect(vm.tab, vm.winW >= 840) {
+        if (vm.winW >= 840) return@LaunchedEffect
         val pos = vis.indexOf(vm.tab)
         if (pos >= 0 && pager.settledPage != pos && !pager.isScrollInProgress) {
             if (motionOn) pager.animateScrollToPage(pos) else pager.scrollToPage(pos)
@@ -309,8 +315,8 @@ private fun MainPages(vm: MainViewModel, ms: MainState) {
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
-            HorizontalPager(ms.pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { pos ->
-                val i = vis.getOrElse(pos) { 0 }
+            @Composable
+            fun page(i: Int) {
                 val top = ms.headerH[i] ?: guess(i)
                 PageFrame(vm, PAGE_IDS[i], top) {
                     val contentTop = top + 14.dp
@@ -324,6 +330,25 @@ private fun MainPages(vm: MainViewModel, ms: MainState) {
                         4 -> RulesBody(vm, contentTop, bottomPad(4))
                         else -> SettingsBody(vm, contentTop, bottomPad(5))
                     }
+                }
+            }
+            if (wide) {
+                // 1.5.27: no pager on wide screens. All pages stay composed (scroll/state kept)
+                // but only the selected one is placed; the rest are measured only, so nothing
+                // peeks in from the side and mouse/focus can't drag a neighbour over.
+                val sel = vis.indexOf(vm.tab).coerceAtLeast(0)
+                Layout(
+                    content = { vis.forEach { i -> key(i) { page(i) } } },
+                    modifier = Modifier.fillMaxSize(),
+                ) { measurables, constraints ->
+                    val placeables = measurables.map { it.measure(constraints) }
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeables.getOrNull(sel)?.placeRelative(0, 0)
+                    }
+                }
+            } else {
+                HorizontalPager(ms.pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { pos ->
+                    page(vis.getOrElse(pos) { 0 })
                 }
             }
         }
@@ -349,11 +374,14 @@ private fun MainChrome(vm: MainViewModel, ms: MainState) {
             Box(Modifier.widthIn(max = 1024.dp).fillMaxWidth()) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val w = constraints.maxWidth
-                    val cur = pager.currentPage
-                    for (pos in (cur - 1).coerceAtLeast(0)..(cur + 1).coerceAtMost(vis.size - 1)) {
+                    // 1.5.27: wide = single header for the selected page, no pager offset
+                    val cur = if (wide) vis.indexOf(vm.tab).coerceAtLeast(0) else pager.currentPage
+                    val range = if (wide) cur..cur
+                        else (cur - 1).coerceAtLeast(0)..(cur + 1).coerceAtMost(vis.size - 1)
+                    for (pos in range) {
                         key(pos) {
                             val i = vis[pos]
-                            Box(Modifier.fillMaxWidth().offset { IntOffset(((pos - pager.currentPage - pager.currentPageOffsetFraction) * w).roundToInt(), 0) }) {
+                            Box(Modifier.fillMaxWidth().offset { IntOffset(if (wide) 0 else ((pos - pager.currentPage - pager.currentPageOffsetFraction) * w).roundToInt(), 0) }) {
                                 Box(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) {
                                     PageHeader(vm, i) { ms.headerH[i] = it }
                                 }
@@ -365,6 +393,12 @@ private fun MainChrome(vm: MainViewModel, ms: MainState) {
         }
         val motionOn = LocalMotion.current
         fun select(pos: Int) {
+            if (wide) { // 1.5.27: right rail switches the page directly, no pager
+                val id = vis.getOrElse(pos) { 0 }
+                if (vm.tab != id) { vm.tab = id; ms.sweepKey++ }
+                vm.expandNav()
+                return
+            }
             scope.launch {
                 if (pos != pager.currentPage) {
                     if (motionOn) pager.animateScrollToPage(pos) else pager.scrollToPage(pos)
@@ -389,7 +423,8 @@ private fun MainChrome(vm: MainViewModel, ms: MainState) {
 private fun RightRail(vm: MainViewModel, pager: PagerState, onSelect: (Int) -> Unit) {
     val p = LocalPal.current
     val vis = visiblePages(vm)
-    val selPos = pager.targetPage
+    // 1.5.27: wide navigation is vm.tab-driven (pager unused there)
+    val selPos = vis.indexOf(vm.tab).coerceAtLeast(0)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.width(96.dp).padding(end = 10.dp)

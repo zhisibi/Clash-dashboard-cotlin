@@ -189,7 +189,8 @@ fun RulesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
             else LazyColumn(Modifier.fillMaxSize().edgeBounce(rulesState, top = false), state = rulesState, contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(list, key = { it.index }) { r ->
                     Card0(Modifier.fillMaxWidth(), kind = GlassKind.Row) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${r.index + 1}", fontSize = 14.sp, color = ex.subtle)
                                 Spacer(Modifier.width(14.dp))
@@ -198,13 +199,6 @@ fun RulesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
                                 Text(r.payload.ifBlank { "-" }, Modifier.weight(1f, fill = false), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 val size = providerMap[r.payload]?.ruleCount ?: r.size
                                 if (size > 0) { Spacer(Modifier.width(6.dp)); Text("($size)", fontSize = 13.sp, color = ex.subtle) }
-                                if (vm.isHonk && r.payload.isNotBlank()) {
-                                    Spacer(Modifier.weight(1f))
-                                    Icon(Icons.Outlined.AddCircleOutline, t("rule_new"),
-                                        Modifier.size(20.dp).clickableNoRipple {
-                                            vm.openRuleDialog(listOf(RuleBasis("expr", r.payload)), r.proxy, r.payload)
-                                        }, tint = ex.subtle)
-                                }
                                 if (r.type == "RuleSet" && providerMap.containsKey(r.payload)) {
                                     Spacer(Modifier.width(6.dp))
                                     if (vm.updatingRuleProviders[r.payload] == true) CircularProgressIndicator(Modifier.size(16.dp), color = LocalPal.current.accentUi, strokeWidth = 2.dp)
@@ -222,6 +216,14 @@ fun RulesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
                                     Spacer(Modifier.weight(1f)); Text(t("hits_n", r.hitCount), fontSize = 12.sp, color = ex.subtle)
                                 }
                             }
+                        }
+                        // 1.5.27: ⊕ at the card's right end, vertically centred
+                        if (vm.isHonk && r.payload.isNotBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            AddRuleButton {
+                                vm.openRuleDialog(listOf(RuleBasis("expr", r.payload)), r.proxy, r.payload)
+                            }
+                        }
                         }
                     }
                 }
