@@ -2,7 +2,7 @@
 
 [English](README_en.md) · 简体中文
 
-用 **Kotlin + Jetpack Compose** 编写的原生安卓管理面板，适用于与 mihomo 兼容的内核所提供的 `external-controller` RESTful API，也支持 honk 后端的原生 API。界面与功能和 HarmonyOS 版咪咪面板 1.5.24 保持一致（毛玻璃、沉浸光感、主题色、左右滑动切页、下拉刷新、中英文界面）。
+用 **Kotlin + Jetpack Compose** 编写的原生安卓管理面板，适用于与 mihomo 兼容的内核所提供的 `external-controller` RESTful API，也支持 honk 后端的原生 API。界面与功能和 HarmonyOS 版咪咪面板 1.5.25 保持一致（毛玻璃、沉浸光感、主题色、左右滑动切页、下拉刷新、中英文界面）。
 
 > App 本身**不包含内核**，也不会启动任何服务或 VPN，需要配合已在运行的后端使用（例如路由器或局域网电脑上的内核，或手机上的客户端开放的外部控制器）。本应用不提供任何代理服务、服务器、节点或订阅内容。
 
@@ -10,12 +10,15 @@
 | --- | --- |
 | 应用名 | 咪咪面板（英文 Mimi Panel） |
 | 包名 | `com.mimipanel.andriod`（GitHub 版与华为应用市场版相同；1.2.10 及以前为 `net.zash.clashpanel`，需卸载旧版后安装） |
-| 版本 | 1.5.24（versionCode 1062400） |
+| 版本 | 1.5.25（versionCode 1062500） |
 | 系统要求 | Android 8.0 及以上（minSdk 26，targetSdk 35）；实时毛玻璃模糊需要 Android 12+ |
 | 权限 | `android.permission.INTERNET`；另有 `WRITE_EXTERNAL_STORAGE`（仅 Android 9 及以下、maxSdkVersion 28）用于把闪退日志镜像到公共下载目录，Android 10+ 不申请 |
 | 界面语言 | 简体中文、English（设置 → 语言，可跟随系统） |
 
 ## 更新日志
+
+### 1.5.25
+- **honk 连接/规则页新建规则**（网页端同款，与鸿蒙 1.5.25 对齐）：honk 后端时连接行与规则行新增 ⊕ 入口，弹窗可选依据（完整域名/域名后缀/域名关键字/目标 IP/来源 IP）、出站（带筛选搜索，内置与组分组，显示当前出站）、插入位置（命中规则之前/最后 fallback 之前/最前），实时预览；「应用」立即写入配置并重载，「暂存」攒多条后点右上角应用一并写入。写入前整份校验、If-Match 防覆盖
 
 ### 1.5.24
 - **对齐鸿蒙版 1.5.24**（安卓版此前为 1.4.21，本版一次对齐 1.5.0–1.5.24 的适用项）

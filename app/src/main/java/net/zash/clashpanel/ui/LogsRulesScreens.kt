@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.zash.clashpanel.MainViewModel
 import net.zash.clashpanel.i18n.t
+import net.zash.clashpanel.data.RuleBasis
 import androidx.compose.ui.unit.Dp
 import net.zash.clashpanel.data.LogEntry
 
@@ -141,6 +142,12 @@ fun RulesHeader(vm: MainViewModel) {
         // honk has no rule providers: no segment switch there
         if (!vm.isHonk) SegTabs(listOf(t("seg_rules", vm.rules.size), t("seg_rule_providers", vm.ruleProviders.size)), ui.ruleTab, { ui.ruleTab = it }, dense = true)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (vm.honkStaged.isNotEmpty()) {
+                Button({ vm.applyStagedRules() }, colors = primaryButtonColors(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(t("rule_apply_staged", vm.honkStaged.size), fontSize = 13.sp)
+                }
+            }
             SearchBox(ui.ruleQuery, { ui.ruleQuery = it }, t("search_regex"), Modifier.weight(1f), dense = true,
                 focusTick = vm.searchFocusTick, focusActive = vm.tab == 4)
             Box {
@@ -187,6 +194,13 @@ fun RulesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
                                 Text(r.payload.ifBlank { "-" }, Modifier.weight(1f, fill = false), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 val size = providerMap[r.payload]?.ruleCount ?: r.size
                                 if (size > 0) { Spacer(Modifier.width(6.dp)); Text("($size)", fontSize = 13.sp, color = ex.subtle) }
+                                if (vm.isHonk && r.payload.isNotBlank()) {
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(Icons.Outlined.AddCircleOutline, t("rule_new"),
+                                        Modifier.size(20.dp).clickableNoRipple {
+                                            vm.openRuleDialog(listOf(RuleBasis("expr", r.payload)), r.proxy, r.payload)
+                                        }, tint = ex.subtle)
+                                }
                                 if (r.type == "RuleSet" && providerMap.containsKey(r.payload)) {
                                     Spacer(Modifier.width(6.dp))
                                     if (vm.updatingRuleProviders[r.payload] == true) CircularProgressIndicator(Modifier.size(16.dp), color = LocalPal.current.accentUi, strokeWidth = 2.dp)

@@ -25,6 +25,7 @@ import net.zash.clashpanel.MainViewModel
 import net.zash.clashpanel.i18n.t
 import androidx.compose.ui.unit.Dp
 import net.zash.clashpanel.data.Connection
+import net.zash.clashpanel.data.ruleBases
 
 private val SORT_KEYS = listOf("host", "start", "download", "upload", "downloadSpeed", "uploadSpeed", "rule", "chains", "process", "source", "type")
 private val SORT_LABELS = listOf("cs_host", "cs_start", "cs_download", "cs_upload", "cs_dlspeed", "cs_ulspeed", "cs_rule", "cs_chains", "cs_process", "cs_source", "cs_type")
@@ -77,6 +78,13 @@ fun ConnectionsHeader(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SegTabs(listOf(t("seg_active", vm.activeConns.size), t("seg_closed", vm.closedConns.size), t("seg_all")), ui.connTab, { ui.connTab = it }, dense = true)
             Spacer(Modifier.weight(1f))
+            if (vm.honkStaged.isNotEmpty()) {
+                Button({ vm.applyStagedRules() }, colors = primaryButtonColors(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(t("rule_apply_staged", vm.honkStaged.size), fontSize = 13.sp)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Column(Modifier.padding(start = 6.dp), horizontalAlignment = Alignment.End) {
                 Text("↑ ${fmtBytes(vm.connTotalUp)}", fontSize = 11.sp, color = ex.upText, maxLines = 1)
                 Text("↓ ${fmtBytes(vm.connTotalDown)}", fontSize = 11.sp, color = ex.downText, maxLines = 1)
@@ -160,6 +168,16 @@ private fun ConnCard(vm: MainViewModel, c: Connection, compact: Boolean, onClick
                     "${c.meta.displayHost}:${c.meta.destinationPort}", Modifier.weight(1f),
                     fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                if (vm.isHonk) {
+                    Icon(Icons.Outlined.AddCircleOutline, t("rule_new"),
+                        Modifier.size(20.dp).clickableNoRipple {
+                            vm.openRuleDialog(
+                                ruleBases(c.meta.host, c.meta.destinationIP, c.meta.sourceIP),
+                                c.chains.firstOrNull() ?: "", c.rulePayload,
+                            )
+                        }, tint = ex.subtle)
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (c.closedAt == 0L) {
                     Icon(Icons.Outlined.Close, t("close"), Modifier.size(20.dp).clickableNoRipple { vm.closeConn(c.id) }, tint = ex.subtle)
                 }

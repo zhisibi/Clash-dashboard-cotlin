@@ -843,14 +843,35 @@ class HonkCoreApi(backend: Backend) : CoreApi(backend) {
     }
 
     /** Set the catch-all target ('' removes it = back to auto). */
-    suspend fun nSetModeTarget(target: String) {
+    suspend fun nSetModeTarget(target: String) = writeMainConfig { writeModeTarget(it, target) }
+
+    /** Insert routing rules built from connections; one validate + PUT. */
+    suspend fun nInsertRules(inserts: List<RoutingInsert>) =
+        writeMainConfig { insertRoutingRules(it, inserts) }
+
+    suspend fun nRoutingSummary(): RoutingSummary {
+        val main = mainConfigSource() ?: return RoutingSummary()
+        return routingSummary(main.s("content"))
+    }
+
+    /** Outbound choices for a new rule: direct/block plus every group. */
+    suspend fun nOutboundNames(): List<String> {
+        val names = mutableListOf("direct", "block")
+        for (g in hGroups()) {
+            val n = g.s("name")
+            if (n.isNotEmpty() && n !in names) names += n
+        }
+        return names
+    }
+
+    private suspend fun writeMainConfig(transform: (String) -> DaeModeWrite) {
         val main = mainConfigSource() ?: throw ApiException(0, "no config source")
         if (!main.b("writable")) throw ApiException(0, "config is read-only")
         val content = main.s("content")
         if (content.isEmpty() || content.contains("<redacted>")) {
             throw ApiException(0, "config content is redacted")
         }
-        val w = writeModeTarget(content, target)
+        val w = transform(content)
         if (!w.ok) throw ApiException(0, w.error)
         if (w.text == content) return
         // full validation before anything is written

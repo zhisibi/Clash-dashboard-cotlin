@@ -227,6 +227,8 @@ fun AppRoot(vm: MainViewModel, dark: Boolean, onExit: () -> Unit) {
                     vm.backendEditor?.let { b ->
                         BackendDialog(vm, b, vm.backendEditorNew) { vm.closeBackendEditor() }
                     }
+                    // 1.5.25: honk new-rule dialog (connections + rules pages share it)
+                    if (vm.ruleDialogBases != null) HonkRuleDialog(vm)
                     if (setupPrompt && vm.backendEditor == null) {
                         AlertDialog(
                             onDismissRequest = { setupPrompt = false },

@@ -249,3 +249,114 @@ fun writeModeTarget(text: String, target: String): DaeModeWrite {
     val prefix = if (insertPos > 0 && rebuilt[insertPos - 1] != '\n') "\n" else ""
     return DaeModeWrite(true, rebuilt.substring(0, insertPos) + prefix + line + rebuilt.substring(insertPos))
 }
+
+/** One rule to insert into the routing block (from-connection rule creation). */
+class RoutingInsert(
+    val condition: String,
+    val target: String,
+    /** 'beforeMatched' | 'bottom' | 'top' */
+    val position: String = "beforeMatched",
+    val matched: String = "",
+)
+
+private fun normExpr(s: String): String = s.replace(Regex("\\s+"), "")
+
+/**
+ * Insert rules into the routing block, web-panel semantics (HarmonyOS
+ * 1.5.25 DaeMode.ets): beforeMatched = right before the rule the
+ * connection hit (fallback top), bottom = just before fallback,
+ * top = after the leading must-rule run.
+ */
+fun insertRoutingRules(text: String, inserts: List<RoutingInsert>): DaeModeWrite {
+    var cur = text
+    for (ins in inserts) {
+        val block = routingBlock(cur) ?: return DaeModeWrite(false, error = "no routing block in config")
+        val recs = scanLines(cur, block.start, block.end)
+        class Chunk(val start: Int, val end: Int, val isRule: Boolean, val isMust: Boolean,
+            val isFallback: Boolean, val text: String)
+        val chunks = mutableListOf<Chunk>()
+        var indent = ""
+        var idx = 0
+        while (idx < recs.size) {
+            val first = recs[idx]
+            if (first.blank || first.depthStart != 1) { idx++; continue }
+            if (indent.isEmpty()) indent = Regex("^[ \\t]+").find(first.text)?.value ?: ""
+            var paren = 0
+            val chunkText = StringBuilder()
+            var end = first.end
+            var j = idx
+            while (j < recs.size) {
+                val r = recs[j]
+                paren += r.parenDelta
+                chunkText.append(r.text).append('\n')
+                end = r.end
+                j++
+                if (paren <= 0) {
+                    if (j < recs.size && recs[j].depthStart > 1 && !recs[j].blank) continue
+                    break
+                }
+            }
+            val arrow = chunkText.lastIndexOf("->")
+            val isRule = arrow >= 0
+            val isMust = isRule && Regex("^\\s*\\S+\\s*\\(\\s*must\\b")
+                .containsMatchIn(chunkText.substring(arrow + 2))
+            chunks += Chunk(first.start, end, isRule, isMust,
+                Regex("^\\s*fallback\\s*:").containsMatchIn(chunkText), chunkText.toString())
+            idx = j
+        }
+        if (indent.isEmpty()) indent = "    "
+        var topPos = block.start
+        if (topPos < cur.length && cur[topPos] == '\n') topPos++
+        var seenOrdinary = false
+        for (ch in chunks) {
+            if (!ch.isRule) continue
+            if (ch.isMust) {
+                if (seenOrdinary) {
+                    return DaeModeWrite(false,
+                        error = "must rules are interleaved with ordinary rules; refusing to insert")
+                }
+                topPos = ch.end
+            } else {
+                seenOrdinary = true
+            }
+        }
+        var insertPos = topPos
+        if (ins.position == "bottom") {
+            insertPos = chunks.firstOrNull { it.isFallback }?.start ?: block.end
+        } else if (ins.position == "beforeMatched" && ins.matched.isNotBlank()) {
+            val want = normExpr(ins.matched)
+            for (ch in chunks) {
+                if (!ch.isRule) continue
+                val arrow = ch.text.lastIndexOf("->")
+                val cond = if (arrow >= 0) ch.text.substring(0, arrow) else ch.text
+                if (normExpr(cond).contains(want) || want.contains(normExpr(cond))) {
+                    insertPos = ch.start
+                    break
+                }
+            }
+        }
+        val line = indent + ins.condition + " -> " + ins.target + "\n"
+        val prefix = if (insertPos > 0 && cur[insertPos - 1] != '\n') "\n" else ""
+        cur = cur.substring(0, insertPos) + prefix + line + cur.substring(insertPos)
+    }
+    return DaeModeWrite(true, cur)
+}
+
+/** First ordinary rule text + fallback line, for insert-position hints. */
+class RoutingSummary(val firstRule: String = "", val fallback: String = "")
+
+fun routingSummary(text: String): RoutingSummary {
+    val block = routingBlock(text) ?: return RoutingSummary()
+    var first = ""
+    var fallback = ""
+    for (rec in scanLines(text, block.start, block.end)) {
+        if (rec.blank || rec.depthStart != 1) continue
+        val line = rec.text.trim()
+        if (Regex("^fallback\\s*:").containsMatchIn(line)) {
+            fallback = line
+            continue
+        }
+        if (first.isEmpty() && rec.hasArrow) first = line
+    }
+    return RoutingSummary(first, fallback)
+}
