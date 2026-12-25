@@ -36,6 +36,14 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import net.zash.clashpanel.ConnState
+import net.zash.clashpanel.MainViewModel
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import net.zash.clashpanel.CrashLog
 import net.zash.clashpanel.i18n.t
 import java.util.Locale
@@ -49,6 +57,9 @@ fun fmtBytes(b: Long): String {
     return String.format(Locale.US, if (v >= 100) "%.0f %s" else if (v >= 10) "%.1f %s" else "%.2f %s", v, units[i])
 }
 fun fmtSpeed(b: Long) = fmtBytes(b) + "/s"
+
+/** 1.5.7: honk latency display is always a whole number of ms. */
+fun fmtMsInt(ms: Double): String = if (ms > 0) ms.toInt().toString() else "-"
 
 fun fmtDuration(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -122,7 +133,13 @@ fun LatencyBadge(delay: Int, low: Int, medium: Int, testing: Boolean = false, on
 fun SearchBox(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
     leading: ImageVector = Icons.Outlined.Search, dense: Boolean = false,
+    /** Ctrl+F support (1.5.11): when [focusTick] changes while [focusActive], take focus. */
+    focusTick: Int = 0, focusActive: Boolean = false,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0 && focusActive) runCatching { focusRequester.requestFocus() }
+    }
     val ex = LocalPal.current
     val r = if (dense) 12.dp else 14.dp
     val shape = RoundedCornerShape(r)
@@ -139,7 +156,7 @@ fun SearchBox(
             BasicTextField(
                 value, onChange, singleLine = true,
                 textStyle = TextStyle(color = ex.text, fontSize = fs),
-                cursorBrush = SolidColor(ex.accent), modifier = Modifier.fillMaxWidth(),
+                cursorBrush = SolidColor(ex.accent), modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )
         }
         if (value.isNotEmpty()) {
@@ -295,5 +312,109 @@ fun rememberTextSaver(): (String, String) -> Unit {
     return { name, text ->
         pending = text
         runCatching { launcher.launch(name) }.onFailure { pending = null; toast(ctx, t("save_failed")) }
+    }
+}
+
+/**
+ * 1.5.13: shared not-connected card (overview + empty states of other pages).
+ * Plain-language reason, auto-retry countdown, retry / switch-backend actions,
+ * raw error only inside the expandable detail. Renders nothing while connected.
+ */
+@Composable
+fun ConnStateCard(vm: MainViewModel, modifier: Modifier = Modifier) {
+    val ex = LocalPal.current
+    var showDetail by remember { mutableStateOf(false) }
+    when (vm.connState) {
+        ConnState.Connecting -> {
+            Row(
+                modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(ex.warn.copy(alpha = 0.10f))
+                    .border(1.dp, ex.warn.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = ex.warn, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(t("conn_connecting"), fontSize = 15.sp, color = ex.text)
+            }
+        }
+        ConnState.Failed -> {
+            Column(
+                modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(ex.bad.copy(alpha = 0.08f))
+                    .border(1.dp, ex.bad.copy(alpha = 0.40f), RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp), tint = ex.bad)
+                    Spacer(Modifier.width(8.dp))
+                    Text(t("conn_failed_title"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ex.text)
+                }
+                Text(
+                    t(vm.connReasonKey(vm.connErrorKind)),
+                    Modifier.padding(top = 6.dp), fontSize = 14.sp, lineHeight = 20.sp, color = ex.subtle,
+                )
+                if (vm.connRetryInSec > 0) {
+                    Text(t("conn_auto_retry_in", vm.connRetryInSec), Modifier.padding(top = 6.dp), fontSize = 13.sp, color = ex.warn)
+                }
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({ vm.retry() }, colors = primaryButtonColors()) { Text(t("conn_retry_now"), maxLines = 1) }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        { vm.openBackendSettings() },
+                        colors = ButtonDefaults.buttonColors(containerColor = ex.chip, contentColor = ex.text),
+                    ) { Text(t("conn_switch_backend"), maxLines = 1) }
+                    if (vm.connErrorDetail.isNotEmpty()) {
+                        TextButton({ showDetail = !showDetail }) {
+                            Text(if (showDetail) t("conn_detail_hide") else t("conn_detail_show"), color = ex.accent, maxLines = 1)
+                        }
+                    }
+                }
+                if (showDetail && vm.connErrorDetail.isNotEmpty()) {
+                    SelectionContainerBox {
+                        Text(
+                            vm.connErrorDetail,
+                            Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(ex.chip).padding(10.dp),
+                            fontSize = 12.sp, lineHeight = 17.sp, color = ex.subtle,
+                        )
+                    }
+                }
+            }
+        }
+        ConnState.Connected -> Unit
+        else -> {
+            Column(
+                modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(ex.warn.copy(alpha = 0.10f))
+                    .border(1.dp, ex.warn.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+            ) {
+                Text(t("not_connected_yet"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ex.text)
+                Text(t("conn_no_backend_hint"), Modifier.padding(top = 6.dp), fontSize = 14.sp, lineHeight = 20.sp, color = ex.subtle)
+                Button({ vm.openAddBackend() }, Modifier.padding(top = 12.dp), colors = primaryButtonColors()) {
+                    Text(t("add_backend"), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionContainerBox(content: @Composable () -> Unit) {
+    androidx.compose.foundation.text.selection.SelectionContainer { content() }
+}
+
+/**
+ * 1.5.11: mouse right-click (secondary button) handler for cards; the primary
+ * click keeps working through the card's own clickable. Pair with a
+ * DropdownMenu anchored in the same Box.
+ */
+fun Modifier.secondaryClick(onClick: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent()
+            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) onClick()
+        }
     }
 }

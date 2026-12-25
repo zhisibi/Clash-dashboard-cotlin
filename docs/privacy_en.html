@@ -60,10 +60,6 @@
     img {
       max-width: 100%;
     }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
     h1, h2, h3, h4, h5, h6 {
       margin-top: 1.4em;
     }
@@ -173,16 +169,17 @@
 
 <h1 id="mimi-panel-privacy-policy-android">Mimi Panel Privacy Policy
 (Android)</h1>
-<p>Last updated: November 13, 2026 Effective: November 13, 2026 Policy
-version: 5</p>
+<p>Version: 8 Last updated: December 25, 2026 Effective: December 25,
+2026</p>
 <p>Mimi Panel ("the App") is provided by the developer Zhang Shibo ("we"
 or "us"). The App is a control panel that runs locally on your device
-and connects to the external-controller API of a mihomo-compatible proxy
-core that you deploy yourself. We take the protection of your personal
-information seriously; please read this policy carefully before using
-the App. The three appendices at the end of this policy (Personal
-Information Collection List, Third-Party Sharing List and App
-Permissions) form part of this policy.</p>
+and connects to the management API of a backend service that you deploy
+yourself, including the external-controller API of mihomo-compatible
+backends and the native API of the honk backend. We take the protection
+of your personal information seriously; please read this policy
+carefully before using the App. The three appendices at the end of this
+policy (Personal Information Collection List, Third-Party Sharing List
+and App Permissions) form part of this policy.</p>
 <p>The Chinese version of this policy (docs/privacy.md) is the governing
 version; this English version is provided for convenience.</p>
 <h2 id="1-we-do-not-collect-your-personal-information">1. We do not
@@ -204,14 +201,15 @@ Information stored on your device, and how long it is kept</h2>
 <p>The following information is kept only in the App's storage on your
 device and is never sent to us:</p>
 <ul>
-<li>Backend details you enter: name, protocol (HTTP/HTTPS), host, port,
-path prefix and access secret. They are stored in the App's sandboxed
-storage (system SharedPreferences), which the Android sandbox isolates
-from other apps. The secret is stored in plain form within that
-sandboxed storage; Android auto backup is turned off for the App
-(allowBackup=false), so it is never backed up to the cloud. Keep your
-device and secret safe: anyone who learns the secret may be able to
-control your backend.</li>
+<li>Backend details you enter: name, backend type (Clash / Honk),
+protocol (HTTP/HTTPS), host, port, path prefix and access secret; for a
+Honk backend using account authentication, also its admin username and
+password. They are stored in the App's sandboxed storage (system
+SharedPreferences), which the Android sandbox isolates from other apps.
+The secret is stored in plain form within that sandboxed storage;
+Android auto backup is turned off for the App (allowBackup=false), so it
+is never backed up to the cloud. Keep your device and secret safe:
+anyone who learns the secret may be able to control your backend.</li>
 <li>App settings: theme, accent color, UI language, frosted glass and
 light effects, latency test parameters, log level, display and retention
 preferences, also stored in the App's sandboxed storage.</li>
@@ -235,7 +233,7 @@ below.</p>
 local snapshot (its own SharedPreferences file, widget_snapshot)
 containing: the backend label, connection status, total upload and
 download traffic, memory usage, active connection count, current mode,
-the main policy group's name and the current node's name. It is used
+the main policy group's name and the current route's name. It is used
 solely for the widget to display on this device and is never sent to any
 server.</p>
 <h3 id="crash-logs">Crash logs</h3>
@@ -263,10 +261,10 @@ app or location you choose.</li>
 </ul>
 <h2 id="3-network-access">3. Network access</h2>
 <p>Except as listed below, the App's network requests go only to the
-backend addresses you configure, to read and change the proxy core's
+backend addresses you configure, to read and change the backend's
 status, configuration, connections, logs and rules:</p>
 <ul>
-<li>Node latency tests are performed by your backend: the App only
+<li>route latency tests are performed by your backend: the App only
 passes the test URL you set (default <a
 href="https://connect.rom.miui.com/generate_204">https://connect.rom.miui.com/generate_204</a>)
 to the backend as a parameter and never visits that URL itself.</li>
@@ -289,6 +287,16 @@ policy.</li>
 Tapping the update check opens this App's page in Huawei AppGallery
 directly, and updates are delivered by AppGallery.</li>
 </ul></li>
+<li>App recommendation: Settings &gt; About contains a
+collapsed-by-default "My app recommendation" entry. In addition, once
+the App has been installed or upgraded for at least 3 days and launched
+at least 3 times, the Overview page shows a one-time introduction popup
+with the same "My app recommendation" label; once closed it never
+appears again. Whether the popup has been shown, the launch count and
+the first-launch time are kept only on your device; the App collects and
+sends no data because of this. Only when you tap its download or rate
+button does it open the app store (or the official download page), and
+no information of yours is sent when it does.</li>
 <li>Home-screen widget networking: if you added the App's home-screen
 widget, tapping one of its mode buttons (Rule / Global / Direct) makes
 the widget process read the backend address and secret the App has saved
@@ -329,9 +337,9 @@ directories (except the Downloads mirrors). To exercise any other
 statutory rights regarding your personal information, contact us at the
 email in Section 8.</p>
 <h2 id="6-minors">6. Minors</h2>
-<p>The App is intended for users who can deploy and manage a proxy core.
-It is not directed at minors and collects no personal information from
-minors.</p>
+<p>The App is intended for users who can deploy and manage a backend
+service. It is not directed at minors and collects no personal
+information from minors.</p>
 <h2 id="7-changes-to-this-policy">7. Changes to this policy</h2>
 <p>If this policy changes, we will update it in the App and on this page
 and increase the policy version number. On your next launch of the App
@@ -349,7 +357,7 @@ for it to work. All of it is processed only on your device and is never
 uploaded to the developer or any third party:</p>
 <table>
 <thead>
-<tr>
+<tr class="header">
 <th>Data item</th>
 <th>Purpose</th>
 <th>How and where it is processed</th>
@@ -357,7 +365,7 @@ uploaded to the developer or any third party:</p>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Backend details (name, protocol, host, port, path prefix, access
 secret)</td>
 <td>Connecting to and managing the backend you configure</td>
@@ -365,30 +373,30 @@ secret)</td>
 is stored in plain form; system auto backup is off</td>
 <td>Until you delete the backend or uninstall the App</td>
 </tr>
-<tr>
+<tr class="even">
 <td>App settings (theme, language, latency test parameters, log level,
 etc.)</td>
 <td>Remembering your preferences</td>
 <td>Stored locally in the App's sandbox (SharedPreferences)</td>
 <td>Until you change them, reset to defaults, or uninstall the App</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Wallpaper image copy</td>
 <td>Displaying the wallpaper you set</td>
 <td>Stored locally in the App's private directory</td>
 <td>Until you remove the wallpaper or uninstall the App</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Widget snapshot (backend label, connection status, total
 upload/download traffic, memory usage, connection count, mode, group
-name, node name)</td>
+name, route name)</td>
 <td>Displayed by the home-screen widget on this device</td>
 <td>Stored locally in a separate SharedPreferences file
 (widget_snapshot)</td>
 <td>Overwritten as the overview refreshes; deleted when the App is
 uninstalled</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Crash logs (time, App version, device manufacturer/model, OS
 version, ABI, exception class/thread name, full stack trace)</td>
 <td>For you to troubleshoot crashes yourself</td>
@@ -397,7 +405,7 @@ Download/MimiPanel folder</td>
 <td>Both locations keep only the newest 20; the internal copy is deleted
 on uninstall, the mirror must be deleted manually in a file manager</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Connections and logs data (connection list, traffic, backend log
 stream, etc.)</td>
 <td>Showing backend status in real time</td>
@@ -420,35 +428,35 @@ the App with third parties:</li>
 </ul>
 <table>
 <thead>
-<tr>
+<tr class="header">
 <th>Scenario</th>
 <th>External service</th>
 <th>Notes</th>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>Update check (GitHub channel build only)</td>
 <td>GitHub (api.github.com and the release page)</td>
 <td>Triggered when you tap the update check; the request carries no
 personal information or device identifier; GitHub may log access details
 such as your IP</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Update check (Huawei AppGallery channel build only)</td>
 <td>Huawei AppGallery</td>
 <td>Triggered when you tap the update check; opens the App's AppGallery
 page and updates are delivered by AppGallery; this build does not
 contact GitHub</td>
 </tr>
-<tr>
+<tr class="odd">
 <td>Loading policy-group icons</td>
 <td>The server hosting the icon URL (determined by your backend
 configuration)</td>
 <td>It learns your device IP and the request time; avoid it by not
 setting icons in the backend configuration</td>
 </tr>
-<tr>
+<tr class="even">
 <td>Connecting to your own backend</td>
 <td>The backend you deploy yourself</td>
 <td>This is the App's core function; the destination is configured by
@@ -459,7 +467,7 @@ you and is not third-party sharing</td>
 <h2 id="appendix-3-app-permissions">Appendix 3: App Permissions</h2>
 <table>
 <thead>
-<tr>
+<tr class="header">
 <th>Permission</th>
 <th>Purpose</th>
 <th>When it is used</th>
@@ -467,7 +475,7 @@ you and is not third-party sharing</td>
 </tr>
 </thead>
 <tbody>
-<tr>
+<tr class="odd">
 <td>INTERNET</td>
 <td>Communicating with the backend you configure; loading icon images
 per the backend configuration; for the GitHub channel build, checking
@@ -476,7 +484,7 @@ GitHub for updates</td>
 <td>The App cannot connect to any backend and its core functions are
 unavailable</td>
 </tr>
-<tr>
+<tr class="even">
 <td>WRITE_EXTERNAL_STORAGE (declared only on Android 9 and below, i.e.
 API 28 and lower, and capped by the system at maxSdkVersion 28)</td>
 <td>Writing crash-log mirrors into the public Download/MimiPanel folder

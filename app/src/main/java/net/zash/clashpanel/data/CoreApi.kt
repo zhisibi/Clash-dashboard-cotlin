@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, msg: String) : IOException(msg)
 
-class CoreApi(val backend: Backend) {
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+open class CoreApi(val backend: Backend) {
+    protected val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val jsonType = "application/json".toMediaType()
 
     private val client: OkHttpClient = sharedClient.newBuilder()
@@ -28,8 +28,8 @@ class CoreApi(val backend: Backend) {
         }
         .build()
 
-    private fun url(path: String): String = backend.baseUrl + path
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    protected fun url(path: String): String = backend.baseUrl + path
+    protected fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private suspend fun call(method: String, path: String, body: JsonElement? = null, timeoutMs: Long = 0): String =
         withContext(Dispatchers.IO) {
@@ -51,12 +51,12 @@ class CoreApi(val backend: Backend) {
         json.parseToJsonElement(call("GET", path).ifBlank { "{}" }).jsonObject
 
     // ---------- core ----------
-    suspend fun version(): Pair<String, Boolean> {
+    open suspend fun version(): Pair<String, Boolean> {
         val o = getObj("/version")
         return o.s("version") to o.b("meta")
     }
 
-    suspend fun configs(): CoreConfig {
+    open suspend fun configs(): CoreConfig {
         val o = getObj("/configs")
         val tun = o.obj("tun")
         return CoreConfig(
@@ -77,44 +77,44 @@ class CoreApi(val backend: Backend) {
         )
     }
 
-    suspend fun patchConfigs(body: JsonObject) { call("PATCH", "/configs", body) }
-    suspend fun reloadConfigs() { call("PUT", "/configs?force=true", buildJsonObject { put("path", ""); put("payload", "") }) }
-    suspend fun restart() { call("POST", "/restart", JsonObject(emptyMap())) }
-    suspend fun upgradeCore() { call("POST", "/upgrade", JsonObject(emptyMap()), 120_000) }
-    suspend fun upgradeGeo() {
+    open suspend fun patchConfigs(body: JsonObject) { call("PATCH", "/configs", body) }
+    open suspend fun reloadConfigs() { call("PUT", "/configs?force=true", buildJsonObject { put("path", ""); put("payload", "") }) }
+    open suspend fun restart() { call("POST", "/restart", JsonObject(emptyMap())) }
+    open suspend fun upgradeCore() { call("POST", "/upgrade", JsonObject(emptyMap()), 120_000) }
+    open suspend fun upgradeGeo() {
         try { call("POST", "/configs/geo", buildJsonObject { put("path", ""); put("payload", "") }, 120_000) }
         catch (e: ApiException) {
             if (e.code != 404 && e.code != 405) throw e
             call("POST", "/upgrade/geo", JsonObject(emptyMap()), 120_000)
         }
     }
-    suspend fun flushFakeIp() { call("POST", "/cache/fakeip/flush") }
-    suspend fun flushDns() { call("POST", "/cache/dns/flush") }
+    open suspend fun flushFakeIp() { call("POST", "/cache/fakeip/flush") }
+    open suspend fun flushDns() { call("POST", "/cache/dns/flush") }
 
     // ---------- proxies ----------
-    suspend fun proxies(): Map<String, Proxy> {
+    open suspend fun proxies(): Map<String, Proxy> {
         val o = getObj("/proxies").obj("proxies") ?: return emptyMap()
         return o.mapNotNull { (k, v) -> (v as? JsonObject)?.let { k to parseProxy(k, it) } }.toMap()
     }
 
-    suspend fun selectProxy(group: String, name: String) {
+    open suspend fun selectProxy(group: String, name: String) {
         call("PUT", "/proxies/${enc(group)}", buildJsonObject { put("name", name) })
     }
 
-    suspend fun unfixProxy(group: String) { call("DELETE", "/proxies/${enc(group)}") }
+    open suspend fun unfixProxy(group: String) { call("DELETE", "/proxies/${enc(group)}") }
 
-    suspend fun proxyDelay(name: String, testUrl: String, timeout: Int): Int {
+    open suspend fun proxyDelay(name: String, testUrl: String, timeout: Int): Int {
         val t = call("GET", "/proxies/${enc(name)}/delay?url=${enc(testUrl)}&timeout=$timeout", timeoutMs = timeout + 5000L)
         return json.parseToJsonElement(t).jsonObject.i("delay")
     }
 
     /** mihomo: GET /group/{name}/delay returns {proxyName: delay} */
-    suspend fun groupDelay(name: String, testUrl: String, timeout: Int): Map<String, Int> {
+    open suspend fun groupDelay(name: String, testUrl: String, timeout: Int): Map<String, Int> {
         val t = call("GET", "/group/${enc(name)}/delay?url=${enc(testUrl)}&timeout=$timeout", timeoutMs = timeout + 30_000L)
         return json.parseToJsonElement(t).jsonObject.mapValues { (it.value as? JsonPrimitive)?.intOrNull ?: 0 }
     }
 
-    suspend fun proxyProviders(): List<ProxyProvider> {
+    open suspend fun proxyProviders(): List<ProxyProvider> {
         val o = getObj("/providers/proxies").obj("providers") ?: return emptyList()
         return o.mapNotNull { (k, v) ->
             val p = v as? JsonObject ?: return@mapNotNull null
@@ -131,11 +131,11 @@ class CoreApi(val backend: Backend) {
         }
     }
 
-    suspend fun updateProxyProvider(name: String) { call("PUT", "/providers/proxies/${enc(name)}", timeoutMs = 60_000) }
-    suspend fun healthcheckProvider(name: String) { call("GET", "/providers/proxies/${enc(name)}/healthcheck", timeoutMs = 60_000) }
+    open suspend fun updateProxyProvider(name: String) { call("PUT", "/providers/proxies/${enc(name)}", timeoutMs = 60_000) }
+    open suspend fun healthcheckProvider(name: String) { call("GET", "/providers/proxies/${enc(name)}/healthcheck", timeoutMs = 60_000) }
 
     // ---------- rules ----------
-    suspend fun rules(): List<Rule> {
+    open suspend fun rules(): List<Rule> {
         val a = getObj("/rules").arr("rules") ?: return emptyList()
         return a.mapIndexedNotNull { idx, e ->
             val o = e as? JsonObject ?: return@mapIndexedNotNull null
@@ -151,11 +151,11 @@ class CoreApi(val backend: Backend) {
     }
 
     /** mihomo >= 1.19.x: PATCH /rules/disable {"index": true|false} */
-    suspend fun setRuleDisabled(index: Int, disabled: Boolean) {
+    open suspend fun setRuleDisabled(index: Int, disabled: Boolean) {
         call("PATCH", "/rules/disable", buildJsonObject { put(index.toString(), disabled) })
     }
 
-    suspend fun ruleProviders(): List<RuleProvider> {
+    open suspend fun ruleProviders(): List<RuleProvider> {
         val o = getObj("/providers/rules").obj("providers") ?: return emptyList()
         return o.mapNotNull { (k, v) ->
             val p = v as? JsonObject ?: return@mapNotNull null
@@ -166,11 +166,11 @@ class CoreApi(val backend: Backend) {
         }.sortedBy { it.name }
     }
 
-    suspend fun updateRuleProvider(name: String) { call("PUT", "/providers/rules/${enc(name)}", timeoutMs = 60_000) }
+    open suspend fun updateRuleProvider(name: String) { call("PUT", "/providers/rules/${enc(name)}", timeoutMs = 60_000) }
 
     // ---------- connections ----------
-    suspend fun closeConnection(id: String) { call("DELETE", "/connections/${enc(id)}") }
-    suspend fun closeAllConnections() { call("DELETE", "/connections") }
+    open suspend fun closeConnection(id: String) { call("DELETE", "/connections/${enc(id)}") }
+    open suspend fun closeAllConnections() { call("DELETE", "/connections") }
 
     // ---------- websockets ----------
     private fun wsUrl(path: String): String {
@@ -182,7 +182,7 @@ class CoreApi(val backend: Backend) {
         }
     }
 
-    fun ws(path: String): Flow<String> = callbackFlow {
+    open fun ws(path: String): Flow<String> = callbackFlow {
         // 1.3.3 (security): the secret goes in the Authorization header like every REST call; it used to be
         // appended as a ?token= query parameter, which leaks into server / proxy logs.
         val rb = Request.Builder().url(wsUrl(path).replaceFirst("ws", "http"))

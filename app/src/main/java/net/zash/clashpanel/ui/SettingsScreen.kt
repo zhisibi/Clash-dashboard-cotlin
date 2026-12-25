@@ -69,7 +69,8 @@ private val sections = listOf(
     SettingsSection("panel", "sec_panel", "sec_panel_desc", Icons.Outlined.Home, "sec_panel_kw"),
     SettingsSection("proxy", "sec_proxy", "sec_proxy_desc", Icons.AutoMirrored.Outlined.Send, "sec_proxy_kw"),
     SettingsSection("conn", "sec_conn", "sec_conn_desc", Icons.AutoMirrored.Outlined.CompareArrows, "sec_conn_kw"),
-    SettingsSection("crash", "sec_crash", "sec_crash_desc", Icons.Outlined.BugReport, "sec_crash_kw"),
+    // 1.5.15: the crash-log entry left Settings (logging + the startup prompt stay)
+    SettingsSection("keys", "sec_keys", "sec_keys_desc", Icons.Outlined.Keyboard, "sec_keys_kw"),
     SettingsSection("about", "sec_about", "sec_about_desc", Icons.Outlined.Info, "sec_about_kw"),
 )
 
@@ -89,7 +90,8 @@ fun SettingsHeader(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(t("settings"), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = ex.text)
             Spacer(Modifier.width(12.dp))
-            SearchBox(vm.ui.settingsQuery, { vm.ui.settingsQuery = it }, t("search_settings"), Modifier.weight(1f), dense = true)
+            SearchBox(vm.ui.settingsQuery, { vm.ui.settingsQuery = it }, t("search_settings"), Modifier.weight(1f), dense = true,
+                focusTick = vm.searchFocusTick, focusActive = vm.tab == 5)
         }
     }
 }
@@ -125,9 +127,6 @@ fun SettingsBody(vm: MainViewModel, top: Dp, bottom: Dp) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(if (s.key == "lang") I18n.optionLabel(I18n.pref) else t(s.desc), fontSize = 14.sp, color = ex.subtle)
                                 }
-                                if (s.key == "crash" && vm.crashPrompt) {
-                                    Box(Modifier.padding(end = 8.dp).size(8.dp).clip(CircleShape).background(ex.bad))
-                                }
                                 Icon(Icons.Outlined.ChevronRight, null, tint = ex.subtle)
                             }
                         }
@@ -139,7 +138,7 @@ fun SettingsBody(vm: MainViewModel, top: Dp, bottom: Dp) {
             "panel" -> PanelPage(vm)
             "proxy" -> ProxyPrefsPage(vm)
             "conn" -> ConnPrefsPage(vm)
-            "crash" -> CrashLogPage { vm.crashPrompt = false }
+            "keys" -> KeysPage(vm)
             "about" -> AboutPage(vm)
         }
     }
@@ -184,6 +183,39 @@ private fun AboutPage(vm: MainViewModel) {
         })
         RowItem(t("compat_api"), t("compat_api_desc"))
     }
+    // 1.5.16/1.5.18: collapsed recommendation, labelled "My app recommendation"
+    Group(t("mimissh_recommended"), defaultOpen = false) {
+        Card0(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(t("mimissh_title"), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ex.text)
+                Text(t("mimissh_sub"), fontSize = 13.sp, color = ex.subtle, modifier = Modifier.padding(top = 2.dp))
+                Text(t("mimissh_body"), fontSize = 13.sp, lineHeight = 20.sp, color = ex.text, modifier = Modifier.padding(top = 8.dp))
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button({
+                        when (vm.openMimiSsh()) {
+                            1 -> vm.toast(t("mimissh_open_web"))
+                            2 -> vm.toast(t("mimissh_open_failed"))
+                        }
+                    }, colors = primaryButtonColors()) { Text(t("mimissh_download"), maxLines = 1) }
+                    Button(
+                        {
+                            when (vm.openMimiSsh()) {
+                                1 -> vm.toast(t("mimissh_open_web"))
+                                2 -> vm.toast(t("mimissh_open_failed"))
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ex.chip, contentColor = ex.text),
+                    ) { Text(t("mimissh_rate"), maxLines = 1) }
+                }
+            }
+        }
+    }
+    // 1.5.19: disclaimer card
+    Group(t("disclaimer_title")) {
+        Card0(Modifier.fillMaxWidth()) {
+            Text(t("disclaimer_body"), Modifier.padding(16.dp), fontSize = 13.sp, lineHeight = 20.sp, color = ex.text)
+        }
+    }
     Group(t("legal")) {
         RowItem(t("privacy_policy"), onClick = { vm.legalDoc = "privacy" }) { Icon(Icons.Outlined.ChevronRight, null, tint = ex.subtle) }
         RowItem(t("user_agreement"), onClick = { vm.legalDoc = "agreement" }) { Icon(Icons.Outlined.ChevronRight, null, tint = ex.subtle) }
@@ -221,7 +253,7 @@ private fun AboutPage(vm: MainViewModel) {
  * Untitled groups never fold.
  */
 @Composable
-private fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun Group(title: String? = null, defaultOpen: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     if (title == null) {
         Spacer(Modifier.height(14.dp))
         // 1.3.2: no shared wrapping card; every item is its own card (spacedBy 10)
@@ -232,7 +264,7 @@ private fun Group(title: String? = null, content: @Composable ColumnScope.() -> 
     val ctx = LocalContext.current
     val motionOn = LocalMotion.current
     val sp = remember { ctx.getSharedPreferences("clash_panel", android.content.Context.MODE_PRIVATE) }
-    var open by remember(title) { mutableStateOf(sp.getBoolean("fold.$title", true)) }
+    var open by remember(title) { mutableStateOf(sp.getBoolean("fold.$title", defaultOpen)) }
     Row(
         Modifier.fillMaxWidth().clickable {
             open = !open
@@ -297,11 +329,25 @@ private fun NumberRow(title: String, value: Int, suffix: String = "", onChange: 
     }
 }
 
+// ---------------- keyboard & mouse shortcuts (1.5.11 / 1.5.15) ----------------
+@Composable
+private fun KeysPage(vm: MainViewModel) {
+    val ex = LocalExtra.current
+    Text(t("keys_intro"), Modifier.padding(start = 6.dp, end = 6.dp, top = 14.dp), fontSize = 14.sp, color = ex.subtle)
+    Group(null) {
+        RowItem(t("key_tab"), t("key_tab_desc"))
+        RowItem(t("key_cycle"), t("key_cycle_desc"))
+        RowItem(t("key_search"), t("key_search_desc"))
+        RowItem(t("key_esc"), t("key_esc_desc"))
+        RowItem(t("key_rclick"), t("key_rclick_desc"))
+        RowItem(t("key_wheel"), t("key_wheel_desc"))
+    }
+}
+
 // ---------------- backend page ----------------
 @Composable
 private fun BackendPage(vm: MainViewModel) {
     val ex = LocalExtra.current
-    var editing by remember { mutableStateOf<Backend?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
     Group(t("backend_list")) {
@@ -312,41 +358,43 @@ private fun BackendPage(vm: MainViewModel) {
                 Row(Modifier.fillMaxWidth().clickable { if (!isActive) vm.connect(b) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(isActive, { vm.connect(b) }, colors = accentRadioColors())
                     Column(Modifier.weight(1f)) {
-                        Text(b.display, fontSize = 16.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(b.display, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (b.isHonk) "Honk" else "Clash",
+                                fontSize = 10.sp, color = ex.onPrimary,
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(ex.accentUi)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
                         Text(b.baseUrl + if (b.secret.isNotEmpty()) " · 🔑" else "", fontSize = 12.sp, color = ex.subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton({ editing = b }) { Icon(Icons.Outlined.Edit, t("edit_backend")) }
+                    IconButton({ vm.openBackendEditor(b, false) }) { Icon(Icons.Outlined.Edit, t("edit_backend")) }
                     IconButton({ confirm = t("delete_backend_q", b.display) to { vm.deleteBackend(b) } }) { Icon(Icons.Outlined.Delete, null) }
                 }
             }
         }
-        RowItem(t("add_backend"), onClick = { editing = Backend(vm.newBackendId()) }) { Icon(Icons.Outlined.Add, null) }
+        RowItem(t("add_backend"), onClick = { vm.openAddBackend() }) { Icon(Icons.Outlined.Add, null) }
     }
 
-    if (vm.connState == ConnState.Failed) {
+    if (vm.connState == ConnState.Failed || vm.connState == ConnState.Connecting) {
         Spacer(Modifier.height(10.dp))
-        Card0(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ErrorOutline, null, tint = ex.bad)
-                Spacer(Modifier.width(10.dp))
-                Text(t("conn_failed", vm.connError ?: ""), Modifier.weight(1f), color = ex.bad)
-                TextButton({ vm.retry() }) { Text(t("retry")) }
-            }
-        }
+        ConnStateCard(vm)
     }
 
     if (vm.connState == ConnState.Connected) {
         val c = vm.config
         Group(t("core")) {
-            RowItem(t("version"), (vm.version.ifBlank { t("version_unknown") }) + if (vm.isMeta) " · Meta" else "")
-            RowItem(t("proxy_mode")) {
+            RowItem(t("version"), (vm.version.ifBlank { t("version_unknown") }) + if (vm.isMeta && !vm.isHonk) " · Meta" else "")
+            if (!vm.isHonk) RowItem(t("proxy_mode")) {
                 SegTabs(c.modes.map { modeName(it) }, c.modes.indexOf(c.mode).coerceAtLeast(0), { vm.setMode(c.modes[it]) }, dense = I18n.isEn)
             }
-            RowItem(t("core_log_level")) {
+            if (!vm.isHonk) RowItem(t("core_log_level")) {
                 DropdownChip(c.logLevel, listOf("debug", "info", "warning", "error", "silent").map { it to it }, { vm.setCoreLogLevel(it) }, Modifier.width(130.dp))
             }
         }
-        Group(t("network")) {
+        if (!vm.isHonk) Group(t("network")) {
             vm.unsupported["patch"]?.let { code ->
                 // 1.3.2: the unsupported note is a card of its own, like every other item
                 Card0(Modifier.fillMaxWidth()) {
@@ -365,16 +413,16 @@ private fun BackendPage(vm: MainViewModel) {
             PortRow(t("port_tproxy"), "tproxy-port", c.tproxyPort, vm)
         }
         Group(t("maintenance")) {
+            // 1.5.0: honk backends only show the maintenance ops they actually support
             OpRow(vm, "reload", Icons.Outlined.RestartAlt) { vm.coreAction("reload") { it.reloadConfigs() } }
             OpRow(vm, "geo", Icons.Outlined.Public) { vm.coreAction("geo") { it.upgradeGeo() } }
-            OpRow(vm, "fakeip", Icons.Outlined.CleaningServices) { vm.coreAction("fakeip") { it.flushFakeIp() } }
+            if (!vm.isHonk) OpRow(vm, "fakeip", Icons.Outlined.CleaningServices) { vm.coreAction("fakeip") { it.flushFakeIp() } }
             OpRow(vm, "dns", Icons.Outlined.Dns) { vm.coreAction("dns") { it.flushDns() } }
-            OpRow(vm, "upgrade", Icons.Outlined.SystemUpdateAlt) { confirm = t("op_upgrade_confirm") to { vm.coreAction("upgrade") { it.upgradeCore() } } }
-            OpRow(vm, "restart", Icons.Outlined.PowerSettingsNew, ex.bad) { confirm = t("op_restart_confirm") to { vm.coreAction("restart") { it.restart() } } }
+            if (!vm.isHonk) OpRow(vm, "upgrade", Icons.Outlined.SystemUpdateAlt) { confirm = t("op_upgrade_confirm") to { vm.coreAction("upgrade") { it.upgradeCore() } } }
+            if (!vm.isHonk) OpRow(vm, "restart", Icons.Outlined.PowerSettingsNew, ex.bad) { confirm = t("op_restart_confirm") to { vm.coreAction("restart") { it.restart() } } }
         }
     }
 
-    editing?.let { b -> BackendDialog(vm, b, isNew = vm.backends.none { it.id == b.id }) { editing = null } }
     confirm?.let { (msg, action) ->
         AlertDialog(
             onDismissRequest = { confirm = null }, title = { Text(msg) },
@@ -401,36 +449,44 @@ private fun PortRow(title: String, key: String, value: Int, vm: MainViewModel) {
 }
 
 @Composable
-fun BackendForm(vm: MainViewModel, initial: Backend, onSaved: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) {
+fun BackendForm(
+    vm: MainViewModel, initial: Backend,
+    onSaved: (() -> Unit)? = null, onCancel: (() -> Unit)? = null, wide: Boolean = false,
+) {
     val ex = LocalExtra.current
     val scope = rememberCoroutineScope()
-    var protocol by remember { mutableStateOf(initial.protocol) }
-    var host by remember { mutableStateOf(initial.host) }
-    var port by remember { mutableStateOf(initial.port) }
-    var path by remember { mutableStateOf(initial.secondaryPath) }
-    var secret by remember { mutableStateOf(initial.secret) }
-    var label by remember { mutableStateOf(initial.label) }
-    var showSecret by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    /** Field that failed validation ("host" | "port"), highlighted in red */
-    var errField by remember { mutableStateOf("") }
-    fun build() = initial.copy(protocol = protocol, host = host.trim(), port = port.trim(), secondaryPath = path.trim(), secret = secret, label = label.trim())
+    var kind by remember(initial.id) { mutableStateOf(if (initial.isHonk) "honk" else "clash") }
+    var protocol by remember(initial.id) { mutableStateOf(initial.protocol) }
+    var host by remember(initial.id) { mutableStateOf(initial.host) }
+    var port by remember(initial.id) { mutableStateOf(initial.port) }
+    var path by remember(initial.id) { mutableStateOf(initial.secondaryPath) }
+    var secret by remember(initial.id) { mutableStateOf(initial.secret) }
+    var label by remember(initial.id) { mutableStateOf(initial.label) }
+    var honkAuth by remember(initial.id) { mutableStateOf(initial.honkAuth) }
+    var honkUser by remember(initial.id) { mutableStateOf(initial.honkUser) }
+    var honkPass by remember(initial.id) { mutableStateOf(initial.honkPass) }
+    var showSecret by remember(initial.id) { mutableStateOf(false) }
+    var status by remember(initial.id) { mutableStateOf<String?>(null) }
+    var busy by remember(initial.id) { mutableStateOf(false) }
+    var errField by remember(initial.id) { mutableStateOf("") }
+    fun build() = initial.copy(
+        protocol = protocol, host = host.trim(), port = port.trim(),
+        secondaryPath = if (kind == "honk") "" else path.trim(),
+        secret = secret, label = label.trim(), kind = kind,
+        honkAuth = honkAuth, honkUser = honkUser.trim(), honkPass = honkPass,
+    )
 
-    /**
-     * 1.2.1: the buttons are never disabled (Material's disabled state is 38% alpha, far below the contrast threshold);
-     * validate on tap instead: toast the problem, highlight the field and show the reason above the buttons.
-     */
+    /** Buttons are never disabled (1.2.1); validate on tap and highlight the field. */
     fun validate(): Boolean {
         val pn = port.trim().toIntOrNull()
         val (key, msg) = when {
             host.isBlank() -> "host" to t("err_host_required")
-            // 1.3.3 (security): a host with '@'/'?'/'#' would break out of the URL authority and could send
-            // this backend's secret to a different server; the path prefix gets the same treatment.
             hostHasBadChars(host.trim()) -> "host" to t("err_host_invalid")
             port.isBlank() -> "port" to t("err_port_required")
             pn == null || pn < 1 || pn > 65535 -> "port" to t("err_port_invalid")
-            pathHasBadChars(path.trim()) -> "path" to t("err_path_invalid")
+            kind != "honk" && pathHasBadChars(path.trim()) -> "path" to t("err_path_invalid")
+            kind == "honk" && honkAuth == "password" && honkUser.isBlank() ->
+                "honkUser" to t("err_honk_user_required")
             else -> "" to ""
         }
         errField = key
@@ -439,29 +495,99 @@ fun BackendForm(vm: MainViewModel, initial: Backend, onSaved: (() -> Unit)? = nu
     }
     fun clearErr(key: String) { if (errField == key) { errField = ""; status = null } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SegTabs(listOf("http", "https"), if (protocol == "https") 1 else 0, { protocol = if (it == 1) "https" else "http" })
+    @Composable
+    fun hostPortRow() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(host, { host = it; clearErr("host") }, Modifier.weight(1f), label = { Text(t("f_host"), maxLines = 1) }, singleLine = true,
-                isError = errField == "host")
-            OutlinedTextField(port, { port = it.filter { c -> c.isDigit() }.take(5); clearErr("port") }, Modifier.width(110.dp), label = { Text(t("f_port"), maxLines = 1) }, singleLine = true,
+            OutlinedTextField(host, { host = it; clearErr("host") }, Modifier.weight(1f),
+                label = { Text(t("f_host"), maxLines = 1) }, singleLine = true, isError = errField == "host")
+            OutlinedTextField(port, { port = it.filter { c -> c.isDigit() }.take(5); clearErr("port") },
+                Modifier.width(110.dp), label = { Text(t("f_port"), maxLines = 1) }, singleLine = true,
                 isError = errField == "port", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         }
-        OutlinedTextField(path, { path = it; clearErr("path") }, Modifier.fillMaxWidth(), label = { Text(t("f_path"), maxLines = 1) }, placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true,
-            isError = errField == "path")
-        // 1.3.3: plain HTTP to a public address sends the secret unencrypted - say so in the form
+    }
+    @Composable
+    fun secretField(labelKey: String, modifier: Modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            secret, { secret = it }, modifier, label = { Text(t(labelKey), maxLines = 1) },
+            placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true,
+            visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton({ showSecret = !showSecret }) {
+                    Icon(if (showSecret) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
+                }
+            },
+        )
+    }
+    @Composable
+    fun honkPassField(modifier: Modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            honkPass, { honkPass = it }, modifier, label = { Text(t("f_honk_pass"), maxLines = 1) },
+            placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true,
+            visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton({ showSecret = !showSecret }) {
+                    Icon(if (showSecret) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
+                }
+            },
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 1.5.0: backend kind — Clash-compatible API or honk native API
+        Text(t("f_kind"), fontSize = 13.sp, color = ex.subtle)
+        SegTabs(listOf(t("kind_clash"), t("kind_honk")), if (kind == "honk") 1 else 0, { i ->
+            val next = if (i == 1) "honk" else "clash"
+            if (next != kind) {
+                if (next == "honk" && port == "9090") port = "9527"
+                if (next == "clash" && port == "9527") port = "9090"
+                kind = next
+            }
+        }, dense = true)
+        if (kind == "honk") {
+            Text(t("honk_hint"), fontSize = 12.sp, color = ex.subtle)
+            SegTabs(listOf(t("auth_token"), t("auth_password")), if (honkAuth == "password") 1 else 0,
+                { honkAuth = if (it == 1) "password" else "token" }, dense = true)
+        }
+        SegTabs(listOf("http", "https"), if (protocol == "https") 1 else 0,
+            { protocol = if (it == 1) "https" else "http" }, dense = true)
+        hostPortRow()
+        if (kind == "honk") {
+            if (honkAuth == "password") {
+                if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(honkUser, { honkUser = it; clearErr("honkUser") }, Modifier.weight(1f),
+                        label = { Text(t("f_honk_user"), maxLines = 1) }, singleLine = true,
+                        isError = errField == "honkUser")
+                    honkPassField(Modifier.weight(1f))
+                } else {
+                    OutlinedTextField(honkUser, { honkUser = it; clearErr("honkUser") }, Modifier.fillMaxWidth(),
+                        label = { Text(t("f_honk_user"), maxLines = 1) }, singleLine = true,
+                        isError = errField == "honkUser")
+                    honkPassField()
+                }
+            } else secretField("f_honk_token")
+        } else {
+            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(path, { path = it; clearErr("path") }, Modifier.weight(1f),
+                    label = { Text(t("f_path"), maxLines = 1) },
+                    placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true,
+                    isError = errField == "path")
+                secretField("f_secret", Modifier.weight(1f))
+            } else {
+                OutlinedTextField(path, { path = it; clearErr("path") }, Modifier.fillMaxWidth(),
+                    label = { Text(t("f_path"), maxLines = 1) },
+                    placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true,
+                    isError = errField == "path")
+                secretField("f_secret")
+            }
+        }
         if (protocol == "http" && host.isNotBlank() && !isLocalHost(host)) {
             Text(t("warn_cleartext"), fontSize = 13.sp, color = ex.warn)
         }
-        OutlinedTextField(
-            secret, { secret = it }, Modifier.fillMaxWidth(), label = { Text(t("f_secret"), maxLines = 1) }, placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true,
-            visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = { IconButton({ showSecret = !showSecret }) { Icon(if (showSecret) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null) } },
-        )
-        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text(t("f_label"), maxLines = 1) }, placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true)
+        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(),
+            label = { Text(t("f_label"), maxLines = 1) },
+            placeholder = { Text(t("optional"), maxLines = 1) }, singleLine = true)
         status?.let { Text(it, fontSize = 13.sp, color = if (it.startsWith("✓")) ex.good else ex.bad) }
         OutlinedButton({
-            // While a test runs, taps are ignored instead of greying the button out
             if (busy || !validate()) return@OutlinedButton
             busy = true; status = null
             scope.launch {
@@ -478,28 +604,44 @@ fun BackendForm(vm: MainViewModel, initial: Backend, onSaved: (() -> Unit)? = nu
                 if (!validate()) return@Button
                 vm.saveBackend(build()); onSaved?.invoke()
             }, Modifier.weight(1f), colors = primaryButtonColors()) {
-                Text(t("save_connect"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(t("save_connect"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/**
+ * 1.5.20–1.5.22: add/edit backend as a centred, theme-adaptive dialog
+ * (wide: 620 dp two-column form; narrow: 92% single column; height fits,
+ * scrolls internally when the window is short; scrim/Esc/back/cancel close).
+ */
+@Composable
+fun BackendDialog(vm: MainViewModel, b: Backend, isNew: Boolean, onDismiss: () -> Unit) {
+    val ex = LocalExtra.current
+    androidx.compose.ui.window.Dialog(
+        onDismiss,
+        androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val wide = maxWidth >= 700.dp
+            Surface(
+                Modifier.width(if (wide) 620.dp else maxWidth * 0.92f)
+                    .heightIn(max = 760.dp).imePadding(),
+                shape = RoundedCornerShape(18.dp), color = ex.solidCard,
+            ) {
+                Column(Modifier.padding(18.dp).verticalScroll(rememberScrollState())) {
+                    Text(if (isNew) t("add_backend") else t("edit_backend"),
+                        fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = ex.text)
+                    Spacer(Modifier.height(12.dp))
+                    BackendForm(vm, b, onSaved = onDismiss, onCancel = onDismiss, wide = wide)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BackendDialog(vm: MainViewModel, b: Backend, isNew: Boolean, onDismiss: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onDismiss) {
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(18.dp)) {
-                Text(if (isNew) t("add_backend") else t("edit_backend"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(12.dp))
-                BackendForm(vm, b, onSaved = onDismiss, onCancel = onDismiss)
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun OpRow(vm: MainViewModel, key: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color? = null, onClick: () -> Unit) {
+private fun OpRow(vm: MainViewModel, key: String, icon: ImageVector, tint: Color? = null, onClick: () -> Unit) {
     val code = vm.unsupported[key]
     val ex = LocalExtra.current
     RowItem(t("op_$key"), code?.let { t("unsupported_http", it) }, onClick = onClick) {
@@ -606,7 +748,8 @@ private fun PanelPage(vm: MainViewModel) {
         SwitchRow(t("motion"), t("motion_desc"), vm.motion) { vm.motion = it; vm.savePrefs() }
     }
 
-    Group(t("nav_bar")) {
+    // 1.5.23: wide layout (right rail) hides the nav-bar settings group
+    if (vm.winW < 840) Group(t("nav_bar")) {
         SwitchRow(t("auto_hide_nav"), t("auto_hide_nav_desc"), vm.autoHideNav) { vm.setAutoHide(it) }
         // 1.3.0: immersive light for the floating bar (while on, the bar does not auto-hide)
         SwitchRow(t("nav_light"), t("nav_light_desc"), vm.navLight) { vm.setNavLightOn(it) }

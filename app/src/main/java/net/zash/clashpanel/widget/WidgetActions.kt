@@ -25,7 +25,7 @@ object WidgetActions {
     }
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
-    private data class BackendCfg(val baseUrl: String, val secret: String)
+    private data class BackendCfg(val baseUrl: String, val secret: String, val kind: String)
 
     /** Mirrors data.Backend.baseUrl (path prefix trimmed, IPv6 hosts bracketed). */
     private fun activeBackend(ctx: Context): BackendCfg? = runCatching {
@@ -45,7 +45,7 @@ object WidgetActions {
         val port = b.optString("port", "9090")
         val path = b.optString("secondaryPath", "").trim().trim('/')
         val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
-        BackendCfg("$protocol://$h:$port" + if (path.isEmpty()) "" else "/$path", b.optString("secret", ""))
+        BackendCfg("$protocol://$h:$port" + if (path.isEmpty()) "" else "/$path", b.optString("secret", ""), b.optString("kind", "clash"))
     }.getOrNull()
 
     private fun request(cfg: BackendCfg, path: String): Request.Builder {
@@ -57,6 +57,8 @@ object WidgetActions {
     /** PATCH /configs {"mode": mode}. True on a 2xx response. */
     fun setMode(ctx: Context, mode: String): Boolean = runCatching {
         val cfg = activeBackend(ctx) ?: return false
+        // honk backends have no Clash /configs mode switch; never send it there
+        if (cfg.kind == "honk") return false
         val body = JSONObject().put("mode", mode).toString().toRequestBody(JSON)
         client.newCall(request(cfg, "/configs").patch(body).build()).execute().use { it.isSuccessful }
     }.getOrDefault(false)

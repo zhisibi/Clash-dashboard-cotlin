@@ -2,20 +2,30 @@
 
 English · [简体中文](README.md)
 
-A native Android dashboard written in **Kotlin + Jetpack Compose** for the `external-controller` RESTful API of mihomo-compatible proxy cores. Look and features match Mimi Panel for HarmonyOS 1.3.5 (egress check and widget added in 1.4.0, aligned with HarmonyOS 1.4.0) (frosted glass, immersive light, accent colors, swipe between pages, pull to refresh, Chinese/English UI).
+A native Android dashboard written in **Kotlin + Jetpack Compose** for the `external-controller` RESTful API of mihomo-compatible cores, with support for the honk native API. Look and features match Mimi Panel for HarmonyOS 1.5.24 (frosted glass, immersive light, accent colors, swipe between pages, pull to refresh, Chinese/English UI).
 
-> The app **contains no proxy core** and never starts a proxy or VPN. It needs a backend that is already running (a core on your router or a LAN computer, or the external controller exposed by a proxy client on the phone).
+> The app **contains no core** and never starts any service or VPN. It needs a backend that is already running (a core on your router or a LAN computer, or the external controller exposed by a client on the phone). This app provides no proxy service, servers, nodes or subscription content.
 
 | Item | Value |
 | --- | --- |
 | App name | Mimi Panel (Chinese 咪咪面板) |
 | Package | `com.mimipanel.andriod` (same for the GitHub and Huawei AppGallery builds; 1.2.10 and earlier used `net.zash.clashpanel`, so uninstall the old app first) |
-| Version | 1.4.1 (versionCode 1041000) |
+| Version | 1.5.24 (versionCode 1062400) |
 | Requirements | Android 8.0+ (minSdk 26, targetSdk 35); real-time frosted blur needs Android 12+ |
 | Permissions | `android.permission.INTERNET` only |
 | UI languages | Simplified Chinese, English (Settings → Language, can follow the system) |
 
 ## Changelog
+
+### 1.5.24
+- **Aligned with HarmonyOS 1.5.24** (Android was at 1.4.21; this release brings over the applicable 1.5.0-1.5.24 changes)
+- **honk backend support**: add/edit backend can choose Clash or Honk (default ports 9090 / 9527 swap automatically); honk supports token and admin username/password auth. The honk overview has outbound-group switching (auto / a chosen group, via validated config rewrite), activity and system status, traffic ranking, line latency and DNS results; the routing page has group expansion, member filters, latency tests, switching, clearing manual selection and source updates. honk tabs are Overview / Routing / Connections / Rules / Settings (no log page); unsupported mode, log-level, network and maintenance items are hidden for honk; the widget never sends Clash mode switches to a honk backend
+- **Neutral wording** throughout, a disclaimer and a collapsed "My app recommendation" section in About, plus a one-time recommendation dialog after 3 days and 3 launches (never again after dismissal; counters stay on-device)
+- **Privacy policy version 8**: honk native API and credential storage, recommendation counters; consent is asked again after upgrade
+- **First-run flow**: consent goes straight to the overview; with no backend configured a dialog guides setup and the overview shows a not-connected card
+- **Plain-language connection errors** with the raw error in expandable details, 15-second auto-retry with countdown, retry-now and switch/edit backend actions
+- **Tablet / PC**: right-rail navigation at window width >= 840dp with centred, capped content; Ctrl+1..6, Ctrl+Tab, Ctrl+F and Esc shortcuts; card context menus; centred, theme-adaptive, two-column backend dialog on wide screens
+- **Details**: unknown connection age shows "-" instead of an epoch-sized duration; latency-test progress shows only the percentage and keeps measured results; floating slim title card; auto-hide nav and immersive light are mutually exclusive; deep-night black accent; crash-log entry removed from Settings home (logging, Download/MimiPanel mirror and startup prompt remain)
 
 ### 1.4.1
 - **Removed the network egress check**: the Overview egress card added in 1.4.0 and its code are gone (no more requests to ipwho.is / Cloudflare trace), the widget snapshot no longer carries egress region/IP fields, and the privacy policy drops the egress-check disclosure (policy version unchanged at 3 - this release only removes a feature and its disclosure, adding no new data processing). Everything else is unchanged: the interactive home-screen widget (mode / node switching) and the gentle review prompt remain.

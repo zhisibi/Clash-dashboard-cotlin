@@ -80,7 +80,8 @@ fun LogsHeader(vm: MainViewModel) {
                 listOf("" to t("all"), "debug" to "DEBUG", "info" to "INFO", "warning" to "WARNING", "error" to "ERROR"),
                 { ui.logType = it }, Modifier.width(128.dp), dense = true,
             )
-            SearchBox(ui.logQuery, { ui.logQuery = it }, t("search_regex"), Modifier.weight(1f), dense = true)
+            SearchBox(ui.logQuery, { ui.logQuery = it }, t("search_regex"), Modifier.weight(1f), dense = true,
+                focusTick = vm.searchFocusTick, focusActive = vm.tab == 3)
         }
     }
 }
@@ -89,7 +90,9 @@ fun LogsHeader(vm: MainViewModel) {
 fun LogsBody(vm: MainViewModel, top: Dp, bottom: Dp) {
     val list = rememberLogList(vm)
     if (list.isEmpty()) {
-        ScrollableEmpty(top, bottom + 14.dp, if (vm.logLevel == "silent") t("log_silent") else t("log_waiting"))
+        if (vm.connState != net.zash.clashpanel.ConnState.Connected) {
+            Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top)) { ConnStateCard(vm) }
+        } else ScrollableEmpty(top, bottom + 14.dp, if (vm.logLevel == "silent") t("log_silent") else t("log_waiting"))
     } else {
         val state = rememberLazyListState()
         LazyColumn(
@@ -135,9 +138,11 @@ fun RulesHeader(vm: MainViewModel) {
     val ui = vm.ui
     var menu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SegTabs(listOf(t("seg_rules", vm.rules.size), t("seg_rule_providers", vm.ruleProviders.size)), ui.ruleTab, { ui.ruleTab = it }, dense = true)
+        // honk has no rule providers: no segment switch there
+        if (!vm.isHonk) SegTabs(listOf(t("seg_rules", vm.rules.size), t("seg_rule_providers", vm.ruleProviders.size)), ui.ruleTab, { ui.ruleTab = it }, dense = true)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SearchBox(ui.ruleQuery, { ui.ruleQuery = it }, t("search_regex"), Modifier.weight(1f), dense = true)
+            SearchBox(ui.ruleQuery, { ui.ruleQuery = it }, t("search_regex"), Modifier.weight(1f), dense = true,
+                focusTick = vm.searchFocusTick, focusActive = vm.tab == 4)
             Box {
                 RoundIconButton(Icons.Outlined.Tune, dense = true) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
@@ -156,7 +161,7 @@ fun RulesHeader(vm: MainViewModel) {
 fun RulesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
     val ex = LocalExtra.current
     val ui = vm.ui
-    val tab = ui.ruleTab
+    val tab = if (vm.isHonk) 0 else ui.ruleTab
     val query = ui.ruleQuery
     val regex = remember(query) { runCatching { Regex(query, RegexOption.IGNORE_CASE) }.getOrNull() }
     fun match(vararg s: String) = query.isBlank() || s.any { regex?.containsMatchIn(it) ?: it.contains(query, true) }
@@ -167,7 +172,9 @@ fun RulesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
         val provState = rememberLazyListState()
         if (tab == 0) {
             val list = vm.rules.filter { match(it.payload, it.type, it.proxy) }
-            if (list.isEmpty()) ScrollableEmpty(top, bottom + 14.dp, t("no_data"))
+            if (list.isEmpty() && vm.connState != net.zash.clashpanel.ConnState.Connected) {
+                Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top)) { ConnStateCard(vm) }
+            } else if (list.isEmpty()) ScrollableEmpty(top, bottom + 14.dp, t("no_data"))
             else LazyColumn(Modifier.fillMaxSize().edgeBounce(rulesState, top = false), state = rulesState, contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(list, key = { it.index }) { r ->
                     Card0(Modifier.fillMaxWidth(), kind = GlassKind.Row) {

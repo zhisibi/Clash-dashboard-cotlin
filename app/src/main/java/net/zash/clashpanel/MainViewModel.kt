@@ -27,6 +27,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var active by mutableStateOf(prefs.backends.firstOrNull { it.id == prefs.activeBackendId } ?: prefs.backends.firstOrNull()); private set
     var connState by mutableStateOf(ConnState.Idle); private set
     var connError by mutableStateOf<String?>(null); private set
+    /** 1.5.13: plain-language failure kind (auth|unreachable|timeout|dns|cleartext|http|unknown) + raw detail. */
+    var connErrorKind by mutableStateOf(""); private set
+    var connErrorDetail by mutableStateOf(""); private set
+    /** Seconds until the automatic reconnect while failed (0 = none scheduled). */
+    var connRetryInSec by mutableIntStateOf(0); private set
+    private var connRetryJob: Job? = null
+    /** 1.5.0: true while the active backend is a honk backend. */
+    val isHonk: Boolean get() = active?.isHonk == true
+    /** Add/edit backend dialog target (rendered centred at the root, 1.5.22); null = closed. */
+    var backendEditor by mutableStateOf<Backend?>(null)
+    var backendEditorNew by mutableStateOf(false); private set
+    /** Overview outbound-card jump: group name the routing page should open (honk), '' = none. */
+    var honkPickGroup by mutableStateOf("")
+    /** Ctrl+F: bump to focus the current page's search box. */
+    var searchFocusTick by mutableIntStateOf(0); private set
+    fun focusSearch() { searchFocusTick++ }
+    // 1.5.16: one-time MimiSSH recommendation popup (due after 3 days + 3 launches)
+    var promoDue by mutableStateOf(false); private set
+    var promoDone by mutableStateOf(prefs.bool("mimissh.promoDone", false)); private set
     var version by mutableStateOf(""); private set
     var isMeta by mutableStateOf(false); private set
     var config by mutableStateOf(CoreConfig()); private set
@@ -70,7 +89,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var autoHideNav by mutableStateOf(prefs.bool("auto_hide_nav", true)); private set
     var navCollapsed by mutableStateOf(false); private set
     // 1.3.0: nav bar immersive light (bar never collapses while on) + global transition animations switch
-    var navLight by mutableStateOf(prefs.bool("nav_light", true)); private set
+    // 1.5.24: the two are mutually exclusive (both defaulting on used to pin the bar and
+    // silently kill auto-hide); a stored both-on resolves in favour of auto-hide.
+    var navLight by mutableStateOf(prefs.bool("nav_light", true) && !prefs.bool("auto_hide_nav", true)); private set
+    /** Window width in dp, shared by the UI (1.5.23: wide layout hides the nav-bar settings). */
+    var winW by mutableIntStateOf(0)
     var motion by mutableStateOf(prefs.bool("motion", true))
 
     // ----- navigation -----
@@ -206,6 +229,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         I18n.init(prefs.str("lang", "system"))
+        // 1.5.16: record this launch for the one-time recommendation popup
+        run {
+            var firstSeen = prefs.long("mimissh.promoFirstSeen", 0)
+            if (firstSeen <= 0) { firstSeen = System.currentTimeMillis(); prefs.put("mimissh.promoFirstSeen", firstSeen) }
+            val launches = prefs.int("mimissh.promoLaunches", 0) + 1
+            prefs.put("mimissh.promoLaunches", launches)
+            promoDue = !promoDone && launches >= 3 &&
+                System.currentTimeMillis() - firstSeen >= 3L * 24 * 3600 * 1000
+        }
         ui.connSort = prefs.connSort; ui.connDesc = prefs.connSortDesc
         // No network requests before the privacy policy / user agreement are accepted
         active?.let { if (privacyAgreed) connect(it) else pendingBackend = it }
@@ -293,6 +325,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> e.message ?: e.javaClass.simpleName
     }
 
+    /** 1.5.13: classify a connect failure for the plain-language card; raw text stays as detail. */
+    fun connErrKind(e: Throwable): String = when {
+        e is ApiException && (e.code == 401 || e.code == 403) -> "auth"
+        e is java.net.ConnectException -> "unreachable"
+        e is java.net.SocketTimeoutException -> "timeout"
+        e is java.net.UnknownHostException -> "dns"
+        e is java.net.UnknownServiceException -> "cleartext"
+        e is ApiException -> "http"
+        else -> {
+            val m = (e.message ?: "").lowercase()
+            when {
+                "cleartext" in m -> "cleartext"
+                "timed out" in m || "timeout" in m -> "timeout"
+                "resolve" in m || "unknown host" in m || "no address associated" in m -> "dns"
+                "failed to connect" in m || "connection refused" in m || "unreachable" in m ||
+                    "connection reset" in m || "broken pipe" in m -> "unreachable"
+                "unauthorized" in m -> "auth"
+                else -> "unknown"
+            }
+        }
+    }
+
+    fun connReasonKey(kind: String): String = when (kind) {
+        "auth" -> "conn_reason_auth"
+        "unreachable" -> "conn_reason_unreachable"
+        "timeout" -> "conn_reason_timeout"
+        "dns" -> "conn_reason_dns"
+        "cleartext" -> "conn_reason_cleartext"
+        "http" -> "conn_reason_http"
+        else -> "conn_reason_unknown"
+    }
+
     fun isUnsupported(key: String) = unsupported.containsKey(key)
 
     /** Runs [block]; failures become a toast. 404/405/501 mark [key] as "not supported by this backend". Returns success. */
@@ -332,6 +396,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun agreePrivacy() {
         prefs.put("privacy_agreed", PRIVACY_VERSION)
         privacyAgreed = true
+        // 1.5.17: consent lands on the overview (the no-backend prompt shows there)
+        tab = 0; settingsPage = ""
         val b = pendingBackend; pendingBackend = null
         if (b != null && connState == ConnState.Idle) connect(b)
     }
@@ -350,13 +416,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setLanguage(p: String) { prefs.put("lang", p); I18n.choose(p) }
     fun setLight(on: Boolean) { lightOn = on; if (!on) lightDeg = 330; savePrefs() }
     fun setLightTiltOn(on: Boolean) { lightTilt = on; if (!on) lightDeg = 330; savePrefs() }
-    fun setAutoHide(on: Boolean) { autoHideNav = on; savePrefs(); if (!on) expandNav() }
-    /** 1.3.0: immersive light on -> the bar un-collapses and stays (collapseNav / NavScrollConnection check navLight). */
-    fun setNavLightOn(on: Boolean) { navLight = on; savePrefs(); if (on) expandNav() }
+    /** 1.5.24: auto-hide and nav immersive light are mutually exclusive. */
+    fun setAutoHide(on: Boolean) {
+        autoHideNav = on
+        if (on) navLight = false
+        savePrefs(); if (!on) expandNav()
+    }
+    /** 1.3.0: immersive light on -> the bar un-collapses and stays; 1.5.24: turning it on turns auto-hide off. */
+    fun setNavLightOn(on: Boolean) {
+        navLight = on
+        if (on) autoHideNav = false
+        savePrefs(); if (on) expandNav()
+    }
+
+    /** 1.5.22: open the add/edit backend dialog (centred at the root). */
+    fun openBackendEditor(b: Backend, isNew: Boolean) {
+        backendEditor = b; backendEditorNew = isNew
+    }
+    fun closeBackendEditor() { backendEditor = null }
+    /** 1.5.23: straight into the Add backend dialog (overview entry / setup prompt). */
+    fun openAddBackend() = openBackendEditor(Backend(newBackendId()), true)
+    /** 1.5.13: jump to Settings > Backend list (switch / edit entry from the failure card). */
+    fun openBackendSettings() { tab = 5; settingsPage = "backend"; expandNav() }
+
+    /** 1.5.16: recommendation popup closed or acted on: never show it again. */
+    fun markPromoDone() {
+        promoDone = true; promoDue = false
+        prefs.put("mimissh.promoDone", true)
+    }
+
+    /**
+     * Opens the MimiSSH store page (com.mimissh.andriod), falling back to the
+     * official website. Returns 0 = store, 1 = website, 2 = failed.
+     */
+    fun openMimiSsh(): Int {
+        val app = getApplication<Application>()
+        fun view(uri: String, pkg: String? = null): Boolean = try {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (pkg != null) i.setPackage(pkg)
+            app.startActivity(i); true
+        } catch (e: Exception) { false }
+        if (view("appmarket://details?id=com.mimissh.andriod", "com.huawei.appmarket")) return 0
+        if (view("market://details?id=com.mimissh.andriod")) return 0
+        if (view("https://aimm.886423.xyz/mimissh/")) return 1
+        return 2
+    }
     fun expandNav() { if (navCollapsed) navCollapsed = false }
     fun collapseNav() { if (autoHideNav && !navLight && !navCollapsed) navCollapsed = true }
 
     fun disconnect() {
+        cancelConnRetry()
         stopStreams()
         api = null; active = null; prefs.activeBackendId = null
         connState = ConnState.Idle
@@ -366,10 +476,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connect(b: Backend) {
+        cancelConnRetry()
         stopStreams()
         active = b; prefs.activeBackendId = b.id
-        val a = CoreApi(b); api = a
+        val a: CoreApi = if (b.isHonk) HonkCoreApi(b) else CoreApi(b); api = a
+        // honk has no logs page (1.5.9): a stale logs tab falls back to the overview
+        if (b.isHonk && tab == 3) tab = 0
+        rulesDisableSupported = !b.isHonk
         connState = ConnState.Connecting; connError = null
+        connErrorKind = ""; connErrorDetail = ""
         unsupported.clear()
         proxies = emptyMap(); providers = emptyList(); rules = emptyList(); ruleProviders = emptyList()
         activeConns = emptyList(); closedConns = emptyList(); logs = emptyList(); prevConns = emptyMap()
@@ -385,16 +500,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshAll()
             } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                 if (api !== a) return@launch
-                connState = ConnState.Failed; connError = errMsg(e)
+                connState = ConnState.Failed
+                connErrorKind = connErrKind(e)
+                connErrorDetail = e.message ?: e.javaClass.simpleName
+                connError = t(connReasonKey(connErrorKind))
                 writeWidgetSnapshot(force = true)
+                scheduleConnRetry(b)
             }
         }
     }
 
     /** Test a backend without switching to it. */
-    suspend fun probe(b: Backend): Result<String> = runCatching { CoreApi(b).version().first }
+    suspend fun probe(b: Backend): Result<String> =
+        runCatching { (if (b.isHonk) HonkCoreApi(b) else CoreApi(b)).version().first }
 
     fun retry() { active?.let { connect(it) } }
+
+    /** The honk adapter of the active backend, or null for clash backends. */
+    fun honkApi(): HonkCoreApi? = api as? HonkCoreApi
+
+    /** 1.5.13: while failed, retry automatically every 15 s (the UI shows the countdown). */
+    private fun scheduleConnRetry(b: Backend) {
+        cancelConnRetry()
+        connRetryInSec = 15
+        connRetryJob = viewModelScope.launch {
+            while (connState == ConnState.Failed && active === b) {
+                delay(1000)
+                if (connState != ConnState.Failed || active !== b) break
+                connRetryInSec -= 1
+                if (connRetryInSec <= 0) {
+                    connRetryInSec = 0
+                    connect(b)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun cancelConnRetry() {
+        connRetryJob?.cancel(); connRetryJob = null
+        connRetryInSec = 0
+    }
 
     fun refreshAll() {
         refreshConfig(); refreshProxies(); refreshRules()
@@ -549,7 +695,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val p = async { a.proxies() }
                 val pr = async { runCatching { a.proxyProviders() }.getOrDefault(emptyList()) }
                 val pv = p.await(); val prv = pr.await()
-                if (api === a) { proxies = pv; providers = prv; manualDelay.clear() }
+                // 1.5.5: measured delays are kept across refreshes (manualDelay is not cleared)
+                if (api === a) { proxies = pv; providers = prv }
             }
         } finally { proxiesLoading = false }
     }
@@ -658,7 +805,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         nodeTesting[name] = true
         testBegin(1, name)
         try {
-            manualDelay[name] = runCatching { a.proxyDelay(name, url, testTimeout) }.getOrDefault(0)
+            var d = runCatching { a.proxyDelay(name, url, testTimeout) }.getOrDefault(0)
+            // 1.5.6 (honk): a bare single-node probe can fail for a live node; re-measure
+            // through its group's endpoint and fill back only this node before recording 0.
+            if (d == 0 && a is HonkCoreApi) {
+                val g = groups.firstOrNull { name in it.all }
+                if (g != null) {
+                    val res = runCatching { a.groupDelay(g.name, url, testTimeout) }.getOrNull()
+                    val gd = res?.get(name) ?: 0
+                    if (gd > 0) d = gd
+                }
+            }
+            manualDelay[name] = d
             testTick(1, name)
         } finally { nodeTesting.remove(name); testEnd() }
     }

@@ -34,6 +34,7 @@ fun OverviewBody(vm: MainViewModel, top: Dp, bottom: Dp) {
             .padding(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+            if (vm.connState != ConnState.Connected) ConnStateCard(vm)
             // mode quick switch
             Card0(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

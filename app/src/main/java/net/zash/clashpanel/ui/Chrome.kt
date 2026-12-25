@@ -6,6 +6,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -45,18 +47,24 @@ import kotlin.math.sqrt
 fun GlassHeader(modifier: Modifier = Modifier, hPad: Dp = 12.dp, onHeight: (Dp) -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(
-        modifier.fillMaxWidth().glass(GlassKind.Top, RectangleShape)
-            .onSizeChanged { onHeight(with(density) { it.height.toDp() }) },
+    // 1.5.14: floating slim title card below the status bar, aligned with the content cards
+    Box(
+        modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = top + 8.dp)
+            .onSizeChanged { onHeight(with(density) { it.height.toDp() } + top + 8.dp) },
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = hPad, end = hPad, top = top + 4.dp, bottom = 5.dp), content = content)
-        HorizontalDivider(color = LocalPal.current.outlineVariant)
+        Column(
+            Modifier.fillMaxWidth()
+                .glass(GlassKind.Top, RoundedCornerShape(18.dp))
+                .border(1.dp, LocalPal.current.outlineVariant, RoundedCornerShape(18.dp))
+                .padding(start = hPad, end = hPad, top = 6.dp, bottom = 6.dp),
+            content = content,
+        )
     }
 }
 
 /** Initial header height guess (the real value comes from onSizeChanged). */
 @Composable
-fun headerGuess(rows: Int): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp + (rows * 34).dp + ((rows - 1) * 6).dp
+fun headerGuess(rows: Int): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 20.dp + (rows * 34).dp + ((rows - 1) * 6).dp
 
 /**
  * Auto-collapsing bottom bar (HarmonyOS Store.navScroll): only finger drags / flings count (programmatic scrolls

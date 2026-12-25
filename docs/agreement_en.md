@@ -1,7 +1,7 @@
 # Mimi Panel User Agreement
 
-Last updated: November 13, 2026
-Effective: November 13, 2026
+Last updated: December 25, 2026
+Effective: December 25, 2026
 
 Welcome to Mimi Panel ("the App"), provided by the developer Zhang Shibo ("we" or "us"). Please read this agreement carefully before using the App. By tapping "Agree" or using the App, you confirm that you have read and accept this agreement and the Mimi Panel Privacy Policy.
 
@@ -9,9 +9,9 @@ The Chinese version of this agreement (docs/agreement.md) is the governing versi
 
 ## 1. The service and its scope
 
-The App is a control panel. Through the RESTful external-controller API of a mihomo-compatible proxy core that you deploy yourself, it lets you view and manage the core's status, proxy groups and nodes, connections, logs, rules and parts of its configuration.
+The App is a control panel. Through the management API of a backend service that you deploy yourself (the RESTful external-controller API of mihomo-compatible backends, or the native API of the honk backend), it lets you view and manage the backend's status, route groups and routes, connections, logs, rules and parts of its configuration.
 
-The App contains no proxy core and provides no proxy servers, nodes, subscriptions or network acceleration, and it does not create proxy or VPN connections on your device. All of its features depend on the backend you configure. The nodes, policy groups and subscription information shown in the App all come from the backend you connect to; the App does not produce or provide that content.
+The App contains no proxy core and provides no proxy servers, nodes, subscriptions or network acceleration, and it does not create proxy or VPN connections on your device. All of its features depend on the backend you configure. The routes, policy groups, sources and traffic shown in the App all come from data returned by the backend you connect to; the App does not produce or provide that content.
 
 This app is a backend management tool, only for connecting to and managing compatible-core backends that you deploy yourself. The App provides no proxy service, servers, nodes or subscription content. Please make sure you have the legal right to use the backends you connect to, and comply with the laws and regulations of your location.
 
@@ -19,9 +19,9 @@ This app is a backend management tool, only for connecting to and managing compa
 
 - Connect only to backends that you own or are authorized to manage.
 - Comply with the laws and regulations of your place of residence and of the People's Republic of China. Do not use the App or the services it manages to evade national network regulation, to infringe the lawful rights and interests of others, or for any other illegal activity.
-- You are solely responsible for the source of the backend you connect to and for the legality of the nodes and subscription content it provides. Any dispute, loss or legal liability arising from the backend or its content is yours alone.
+- You are solely responsible for the source of the backend you connect to and for the legality of the routes and source content it provides. Any dispute, loss or legal liability arising from the backend or its content is yours alone.
 - Keep backend addresses and secrets safe. The consequences of poor safekeeping or disclosure of a secret are borne by you.
-- Actions you take on a backend through the App (such as switching nodes, changing configuration, closing connections, or restarting or upgrading the core) are your own decisions, and you bear their consequences.
+- Actions you take on a backend through the App (such as switching routes, changing configuration, closing connections, or restarting or upgrading the core) are your own decisions, and you bear their consequences.
 
 ## 3. Third-party services
 
@@ -35,13 +35,13 @@ The rights to the App's interface design, icons and code belong to the developer
 
 - The App is provided "as is". Because backend versions, network environments and devices vary, we do not guarantee that the App works in every environment, or that it will be uninterrupted or error-free.
 - To the extent permitted by law, we are not liable for service interruptions, data loss or other losses caused by your backend configuration, network conditions, third-party software or force majeure.
-- You are responsible for the source of the backend and the legality of the nodes and subscription content it provides. We give no express or implied guarantee regarding a backend or its content, and the consequences of using a backend or its content are borne by you.
-- The App merely provides viewing and management operations against a backend. The consequences of those operations themselves (such as a node switch interrupting connections, or a configuration change making the backend misbehave) are borne by you as the operator.
+- You are responsible for the source of the backend and the legality of the routes and source content it provides. We give no express or implied guarantee regarding a backend or its content, and the consequences of using a backend or its content are borne by you.
+- The App merely provides viewing and management operations against a backend. The consequences of those operations themselves (such as a route switch interrupting connections, or a configuration change making the backend misbehave) are borne by you as the operator.
 - Nothing in this agreement excludes or limits any liability that may not lawfully be excluded or limited, and nothing affects the statutory rights you enjoy as a consumer.
 
 ## 6. Minors
 
-The App is intended for users who can deploy and manage a proxy core. Minors may use the App only with the guidance and consent of a guardian; if a guardian does not consent, the minor must stop using the App immediately.
+The App is intended for users who can deploy and manage a backend service. Minors may use the App only with the guidance and consent of a guardian; if a guardian does not consent, the minor must stop using the App immediately.
 
 ## 7. Changes and termination
 

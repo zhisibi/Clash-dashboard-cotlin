@@ -12,7 +12,14 @@ data class Backend(
     val secondaryPath: String = "",
     val secret: String = "",
     val label: String = "",
+    /** 1.5.0: backend kind: "clash" (mihomo external controller) | "honk" (honk native API). */
+    val kind: String = "clash",
+    /** honk auth: "token" (secret is the API token) | "password" (admin login). */
+    val honkAuth: String = "token",
+    val honkUser: String = "",
+    val honkPass: String = "",
 ) {
+    val isHonk: Boolean get() = kind == "honk"
     val baseUrl: String
         get() {
             val path = secondaryPath.trim().trim('/').let { if (it.isEmpty()) "" else "/$it" }
@@ -63,6 +70,8 @@ data class Proxy(
     val alive: Boolean = true,
     val providerName: String? = null,
     val fixed: String? = null,
+    /** True when a latency measurement exists (delay 0 then means measured-but-dead, not untested). */
+    val hasHistory: Boolean = history.isNotEmpty(),
 ) {
     val isGroup: Boolean get() = all.isNotEmpty() || type.lowercase() in GROUP_TYPES
     val lastDelay: Int get() = history.lastOrNull()?.delay ?: 0
@@ -164,20 +173,47 @@ data class CoreConfig(
 
 // ---------- parsing helpers ----------
 
-private val isoRegex = Regex("""(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?""")
+private val isoRegex = Regex("""(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?""")
 
+/**
+ * 1.5.12: parse a backend timestamp to epoch millis; 0 = unknown.
+ * Accepts ISO strings (T or space separator, optional zone) and bare numeric
+ * epochs in seconds / millis / micros / nanos. Out-of-range values (before
+ * 2000, or more than a day in the future) are unknown, never a real start:
+ * a honk connection without start evidence used to render as "20810 days".
+ */
 fun parseIsoMillis(s: String?): Long {
     if (s.isNullOrBlank()) return 0
+    val t = s.trim()
+    val num = t.toLongOrNull() ?: t.toDoubleOrNull()?.toLong()
+    if (num != null) {
+        if (num <= 0) return 0
+        val ms = when {
+            num < 10_000_000_000L -> num * 1000          // seconds
+            num < 10_000_000_000_000L -> num             // millis
+            num < 10_000_000_000_000_000L -> num / 1000  // micros
+            else -> num / 1_000_000                      // nanos
+        }
+        return if (validEpochMs(ms)) ms else 0
+    }
     return try {
-        val m = isoRegex.find(s) ?: return 0
+        val m = isoRegex.find(t) ?: return 0
         val g = m.groupValues
         val frac = g[7].removePrefix(".").take(3).padEnd(3, '0')
-        val base = "${g[1]}-${g[2]}-${g[3]}T${g[4]}:${g[5]}:${g[6]}.${frac}"
+        val base = "${g[1]}-${g[2]}-${g[3]}T${g[4]}:${g[5]}:${g[6]}.$frac"
         val zone = g[8].ifEmpty { "Z" }
-        java.time.OffsetDateTime.parse(base + (if (zone == "Z") "Z" else if (zone.contains(':')) zone else zone.substring(0, 3) + ":" + zone.substring(3)))
+        val ms = java.time.OffsetDateTime.parse(base + (if (zone == "Z") "Z" else if (zone.contains(':')) zone else zone.substring(0, 3) + ":" + zone.substring(3)))
             .toInstant().toEpochMilli()
+        if (validEpochMs(ms)) ms else 0
     } catch (e: Exception) { 0 }
 }
+
+private fun validEpochMs(ms: Long): Boolean =
+    ms >= 946_684_800_000L && ms <= System.currentTimeMillis() + 86_400_000L
+
+/** Connection age in millis; -1 when the start time is unknown (UI shows "—"), future starts clamp to 0. */
+fun connAgeMillis(startMillis: Long, endMillis: Long): Long =
+    if (startMillis <= 0) -1 else (endMillis - startMillis).coerceAtLeast(0)
 
 fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it.isString || it !is JsonNull }?.contentOrNull
 fun JsonObject.s(key: String): String = this[key].str() ?: ""

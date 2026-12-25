@@ -75,6 +75,10 @@ val ACCENTS = listOf(
         AccentTone(Color(0xFFEC0748), Color(0xFFB90538), Color(0xFFFB7299), Color(0xFF1D2025)), AccentTone(Color(0xFFFC8DAE), Color(0xFFFDBACE), Color(0xFFFC8DAE), Color(0xFF15181C))),
     AccentDef("green", "accent_green", Color(0xFF7BC23E), Color(0xFF93D15E),
         AccentTone(Color(0xFF598C2C), Color(0xFF456D22), Color(0xFF7BC23E), Color(0xFF1D2025)), AccentTone(Color(0xFF93D15E), Color(0xFFAFDD87), Color(0xFF93D15E), Color(0xFF15181C))),
+    // Deep-night black (HarmonyOS accent_black): forces the pure-black palette below
+    AccentDef("black", "accent_black", Color(0xFF000000), Color(0xFFFFFFFF),
+        AccentTone(Color(0xFF26292F), Color(0xFF1D2025), Color(0xFF000000), Color(0xFFFFFFFF)),
+        AccentTone(Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFF000000))),
 )
 
 fun findAccent(key: String): AccentDef = ACCENTS.firstOrNull { it.key == key } ?: ACCENTS[0]
@@ -95,6 +99,18 @@ private val darkBase = Palette(
  * cards use the wallpaper card opacity.
  */
 fun buildPalette(dark: Boolean, accentKey: String, glassOn: Boolean, glassAlpha: Float, wallpaper: Boolean, cardAlpha: Float): Palette {
+    if (accentKey == "black") {
+        // Pure-black surfaces; no accent tint, no glass transparency (cards stay black)
+        return darkBase.copy(
+            bg = Color.Black, card = Color.Black, chip = Color.Black, sheet = Color.Black,
+            solidCard = Color.Black, text = Color.White, subtle = Color(0xFFA6ABB2),
+            outline = Color(0xFF2E2E2E), outlineVariant = Color(0xFF1E1E1E),
+            accent = Color.White, accentUi = Color.White, accentFill = Color.White,
+            accentSoft = Color(0x33FFFFFF), primary = Color.White, onPrimary = Color.Black,
+            onAccent = Color.Black, down = Color.White, up = Color(0xFFB8BDC4),
+            downText = Color.White, upText = Color(0xFFB8BDC4), dark = true,
+        )
+    }
     val base = if (dark) darkBase else lightBase
     val a = findAccent(accentKey)
     val tone = if (dark) a.dk else a.lt

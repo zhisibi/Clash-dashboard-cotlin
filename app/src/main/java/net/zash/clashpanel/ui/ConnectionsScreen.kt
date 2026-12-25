@@ -98,7 +98,8 @@ fun ConnectionsHeader(vm: MainViewModel) {
                 if (ui.connSource.isEmpty()) t("all_sources") else ui.connSource,
                 listOf("" to t("all")) + sources.map { it to it }, { ui.connSource = it }, Modifier.width(128.dp), dense = true,
             )
-            SearchBox(ui.connQuery, { ui.connQuery = it }, t("search_regex"), Modifier.weight(1f), Icons.Outlined.FilterAlt, dense = true)
+            SearchBox(ui.connQuery, { ui.connQuery = it }, t("search_regex"), Modifier.weight(1f), Icons.Outlined.FilterAlt, dense = true,
+                focusTick = vm.searchFocusTick, focusActive = vm.tab == 2)
         }
     }
 }
@@ -110,7 +111,9 @@ fun ConnectionsBody(vm: MainViewModel, top: Dp, bottom: Dp) {
     val list = rememberConnList(vm)
     var detail by remember { mutableStateOf<Connection?>(null) }
     if (list.isEmpty()) {
-        ScrollableEmpty(top, bottom + 14.dp, t("no_data"))
+        if (vm.connState != net.zash.clashpanel.ConnState.Connected) {
+            Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top)) { ConnStateCard(vm) }
+        } else ScrollableEmpty(top, bottom + 14.dp, t("no_data"))
     } else {
         val state = rememberLazyListState()
         LazyColumn(
@@ -148,7 +151,9 @@ fun ConnectionsBody(vm: MainViewModel, top: Dp, bottom: Dp) {
 private fun ConnCard(vm: MainViewModel, c: Connection, compact: Boolean, onClick: () -> Unit) {
     val ex = LocalExtra.current
     val now = System.currentTimeMillis()
-    Card0(Modifier.fillMaxWidth(), onClick = onClick, kind = GlassKind.Row) {
+    var menu by remember(c.id) { mutableStateOf(false) }
+    Box {
+    Card0(Modifier.fillMaxWidth().secondaryClick { menu = true }, onClick = onClick, kind = GlassKind.Row) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -185,10 +190,25 @@ private fun ConnCard(vm: MainViewModel, c: Connection, compact: Boolean, onClick
                     if (c.downloadSpeed > 0) Text(" (${fmtSpeed(c.downloadSpeed)})", fontSize = 12.sp, color = ex.downText)
                     Spacer(Modifier.weight(1f))
                     val end = if (c.closedAt > 0) c.closedAt else now
-                    Text(fmtDuration(end - c.startMillis), fontSize = 12.sp, color = ex.subtle)
+                    // 1.5.12: unknown start time shows "—", never an epoch-sized duration
+                    val age = net.zash.clashpanel.data.connAgeMillis(c.startMillis, end)
+                    Text(if (age < 0) "—" else fmtDuration(age), fontSize = 12.sp, color = ex.subtle)
                 }
             }
         }
+    }
+    DropdownMenu(menu, { menu = false }) {
+        DropdownMenuItem(
+            text = { Text(t("conn_detail")) },
+            leadingIcon = { Icon(Icons.Outlined.Info, null) },
+            onClick = { menu = false; onClick() },
+        )
+        if (c.closedAt == 0L) DropdownMenuItem(
+            text = { Text(t("close")) },
+            leadingIcon = { Icon(Icons.Outlined.Close, null) },
+            onClick = { menu = false; vm.closeConn(c.id) },
+        )
+    }
     }
 }
 
@@ -203,7 +223,7 @@ private fun ConnDetail(vm: MainViewModel, c: Connection, onDone: () -> Unit) {
         t("kv_process") to c.meta.process, t("kv_process_path") to c.meta.processPath, "UID" to (c.meta.uid?.toString() ?: ""),
         t("kv_rule") to c.rule, t("kv_rule_payload") to c.rulePayload, t("kv_chains") to c.chains.reversed().joinToString(" → "),
         t("kv_upload") to fmtBytes(c.upload), t("kv_download") to fmtBytes(c.download),
-        t("kv_start") to fmtClock(c.startMillis), "ID" to c.id,
+        t("kv_start") to if (c.startMillis > 0) fmtClock(c.startMillis) else "—", "ID" to c.id,
     ).filter { it.second.isNotBlank() && it.second != ":" }
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

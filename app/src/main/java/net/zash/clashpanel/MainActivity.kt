@@ -22,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -49,6 +51,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -79,7 +90,7 @@ class MainActivity : ComponentActivity() {
         vm.hashCode() // creates the view model (loads the language preference) before the system language check
         I18n.onSystemChanged()
         setContent {
-            val dark = when (vm.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            val dark = vm.accent == "black" || when (vm.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             LaunchedEffect(dark) {
                 val tr = android.graphics.Color.TRANSPARENT
                 enableEdgeToEdge(
@@ -109,13 +120,21 @@ private val TABS = listOf(
 )
 private val PAGE_IDS = listOf("overview", "proxies", "connections", "logs", "rules", null)
 
+/** Visible page ids: honk has no log page (HarmonyOS visPages [0,1,2,4,5]). */
+private fun visiblePages(vm: MainViewModel): List<Int> =
+    if (vm.isHonk) listOf(0, 1, 2, 4, 5) else listOf(0, 1, 2, 3, 4, 5)
+
+private fun tabTitle(vm: MainViewModel, pageId: Int): String =
+    if (pageId == 1 && vm.isHonk) t("honk_routing") else t(TABS[pageId].title)
+
 /** Height of the expanded bottom bar / diameter of the collapsed round button */
 private val BAR_H = 64.dp
 private val DOT = 56.dp
 
 @Composable
 fun AppRoot(vm: MainViewModel, dark: Boolean, onExit: () -> Unit) {
-    val main = vm.privacyAgreed && vm.backends.isNotEmpty()
+    // 1.5.17: consent goes straight to the overview; no full-screen setup page
+    val main = vm.privacyAgreed
     val wp = if (main) vm.wallpaper else null
     val pal = buildPalette(dark, vm.accent, vm.glassOn, vm.glassAlpha, wp != null, vm.cardAlpha)
     val cfg = GlassCfg(vm.glassOn, vm.glassStyle, vm.glassBlur, vm.glassRows, vm.lightOn, vm.lightIntensity, vm.lightGlow, vm.lightDeg, barLight = vm.navLight)
@@ -134,9 +153,53 @@ fun AppRoot(vm: MainViewModel, dark: Boolean, onExit: () -> Unit) {
         CompositionLocalProvider(LocalGlass provides cfg, LocalBgBackdrop provides bgBd, LocalContentBackdrop provides contentBd, LocalMotion provides motionOn) {
             // Keyed by the UI language: switching rebuilds the tree (tab / settings sub-page live in the view model)
             key(I18n.lang) {
-                val ms = if (main) rememberMainState(vm) else null
-                Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().background(if (wp != null) Color.Black else if (dark) Color(0xFF111316) else Color(0xFFF4F4F6)))
+                val ms = if (main) key(vm.isHonk) { rememberMainState(vm) } else null
+                val density = LocalDensity.current
+                val focusReq = remember { FocusRequester() }
+                LaunchedEffect(main) { if (main) runCatching { focusReq.requestFocus() } }
+                var setupPromptShown by remember { mutableStateOf(false) }
+                var setupPrompt by remember { mutableStateOf(false) }
+                LaunchedEffect(vm.privacyAgreed, vm.backends.isEmpty()) {
+                    // once per launch, only while no backend is configured
+                    if (vm.privacyAgreed && vm.backends.isEmpty() && !setupPromptShown) {
+                        setupPromptShown = true; setupPrompt = true
+                    }
+                    if (vm.backends.isNotEmpty()) setupPrompt = false
+                }
+                Box(
+                    Modifier.fillMaxSize()
+                        .onSizeChanged { vm.winW = with(density) { it.width.toDp().value.toInt() } }
+                        .focusRequester(focusReq)
+                        .onPreviewKeyEvent { e ->
+                            if (!main || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val vis = visiblePages(vm)
+                            when {
+                                e.isCtrlPressed && e.key == Key.Tab -> {
+                                    val cur = vis.indexOf(vm.tab).coerceAtLeast(0)
+                                    val next = if (e.isShiftPressed) (cur - 1 + vis.size) % vis.size else (cur + 1) % vis.size
+                                    vm.tab = vis[next]; true
+                                }
+                                e.isCtrlPressed && (e.key == Key.F) -> { vm.focusSearch(); true }
+                                e.isCtrlPressed -> {
+                                    val n = when (e.key) {
+                                        Key.One -> 0; Key.Two -> 1; Key.Three -> 2
+                                        Key.Four -> 3; Key.Five -> 4; Key.Six -> 5
+                                        else -> -1
+                                    }
+                                    if (n in vis.indices) { vm.tab = vis[n]; true } else false
+                                }
+                                e.key == Key.Escape -> when {
+                                    vm.legalDoc.isNotEmpty() -> { vm.legalDoc = ""; true }
+                                    vm.tab == 5 && vm.settingsPage.isNotEmpty() -> {
+                                        vm.settingsPage = ""; vm.expandNav(); true
+                                    }
+                                    else -> false
+                                }
+                                else -> false
+                            }
+                        },
+                ) {
+                    Box(Modifier.fillMaxSize().background(if (wp != null || vm.accent == "black") Color.Black else if (dark) Color(0xFF111316) else Color(0xFFF4F4F6)))
                     Box(Modifier.fillMaxSize().captureBackdrop(contentBd)) {
                         Box(Modifier.fillMaxSize().captureBackdrop(bgBd)) {
                             if (vm.glassOn && wp == null) GlassBackdrop(vm.lightOn, vm.lightDeg)
@@ -151,7 +214,6 @@ fun AppRoot(vm: MainViewModel, dark: Boolean, onExit: () -> Unit) {
                         }
                         when {
                             !vm.privacyAgreed -> ConsentScreen(vm, onExit)
-                            vm.backends.isEmpty() -> SetupScreen(vm)
                             else -> MainPages(vm, ms!!)
                         }
                     }
@@ -161,6 +223,31 @@ fun AppRoot(vm: MainViewModel, dark: Boolean, onExit: () -> Unit) {
                         LegalView(vm.legalDoc) { vm.legalDoc = "" }
                     }
                     if (vm.privacyAgreed && vm.crashPrompt) CrashPrompt { vm.crashPrompt = false }
+                    // Root-level dialogs: backend editor, first-run setup prompt, recommendation
+                    vm.backendEditor?.let { b ->
+                        BackendDialog(vm, b, vm.backendEditorNew) { vm.closeBackendEditor() }
+                    }
+                    if (setupPrompt && vm.backendEditor == null) {
+                        AlertDialog(
+                            onDismissRequest = { setupPrompt = false },
+                            containerColor = pal.solidCard,
+                            title = { Text(t("setup_prompt_title")) },
+                            text = { Text(t("setup_prompt_msg")) },
+                            confirmButton = {
+                                Button({ setupPrompt = false; vm.openAddBackend() }, colors = primaryButtonColors()) {
+                                    Text(t("setup_prompt_go"))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton({ setupPrompt = false }) { Text(t("setup_prompt_later")) }
+                            },
+                        )
+                    }
+                    if (vm.privacyAgreed && vm.tab == 0 && vm.promoDue && !vm.promoDone &&
+                        vm.backendEditor == null && !setupPrompt
+                    ) {
+                        PromoDialog(vm)
+                    }
                 }
             }
         }
@@ -175,20 +262,23 @@ private class MainState(val pager: PagerState) {
 
 @Composable
 private fun rememberMainState(vm: MainViewModel): MainState {
-    val pager = rememberPagerState(initialPage = vm.tab.coerceIn(0, 5)) { 6 }
+    val vis = visiblePages(vm)
+    val pager = rememberPagerState(initialPage = vis.indexOf(vm.tab).coerceAtLeast(0)) { vis.size }
     val ms = remember(pager) { MainState(pager) }
-    // pager -> view model (tap or swipe); the bar expands again after a page change
+    // pager position -> view model page id (tap or swipe); the bar expands after a page change
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { i ->
-            if (vm.tab != i) { vm.tab = i; ms.sweepKey++ }
+        snapshotFlow { pager.settledPage }.collect { pos ->
+            val id = vis.getOrElse(pos) { 0 }
+            if (vm.tab != id) { vm.tab = id; ms.sweepKey++ }
             vm.expandNav()
         }
     }
     // view model -> pager (e.g. the failure banner opens Settings); instant jump while motion is off
     val motionOn = LocalMotion.current
     LaunchedEffect(vm.tab) {
-        if (pager.settledPage != vm.tab && !pager.isScrollInProgress) {
-            if (motionOn) pager.animateScrollToPage(vm.tab) else pager.scrollToPage(vm.tab)
+        val pos = vis.indexOf(vm.tab)
+        if (pos >= 0 && pager.settledPage != pos && !pager.isScrollInProgress) {
+            if (motionOn) pager.animateScrollToPage(pos) else pager.scrollToPage(pos)
         }
     }
     return ms
@@ -205,20 +295,34 @@ private fun navBottom(): Dp {
 private fun MainPages(vm: MainViewModel, ms: MainState) {
     val nb = navBottom()
     val failed = vm.connState == ConnState.Failed
+    val wide = vm.winW >= 840
+    val vis = visiblePages(vm)
     val g1 = headerGuess(1); val g2 = headerGuess(2); val g3 = headerGuess(3)
     fun guess(i: Int) = when (i) { 1, 3, 4 -> g2; 2 -> g3; else -> g1 }
-    fun bottomPad(i: Int) = nb + BAR_H + 16.dp + if (failed && i != 5) 52.dp else 0.dp
-    HorizontalPager(ms.pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { i ->
-        val top = ms.headerH[i] ?: guess(i)
-        PageFrame(vm, PAGE_IDS[i], top) {
-            val contentTop = top + 14.dp
-            when (i) {
-                0 -> OverviewBody(vm, contentTop, bottomPad(0))
-                1 -> ProxiesBody(vm, contentTop, bottomPad(1))
-                2 -> ConnectionsBody(vm, contentTop, bottomPad(2))
-                3 -> LogsBody(vm, contentTop, bottomPad(3))
-                4 -> RulesBody(vm, contentTop, bottomPad(4))
-                else -> SettingsBody(vm, contentTop, bottomPad(5))
+    fun bottomPad(i: Int) =
+        (if (wide) nb + 16.dp else nb + BAR_H + 16.dp) + if (failed && i != 5) 52.dp else 0.dp
+    // 1.5.11 wide layout: content avoids the 96 dp right rail, capped at 1024 dp centred
+    Box(
+        Modifier.fillMaxSize().padding(end = if (wide) 96.dp else 0.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
+            HorizontalPager(ms.pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { pos ->
+                val i = vis.getOrElse(pos) { 0 }
+                val top = ms.headerH[i] ?: guess(i)
+                PageFrame(vm, PAGE_IDS[i], top) {
+                    val contentTop = top + 14.dp
+                    when (i) {
+                        0 -> if (vm.isHonk) HonkOverviewBody(vm, contentTop, bottomPad(0))
+                            else OverviewBody(vm, contentTop, bottomPad(0))
+                        1 -> if (vm.isHonk) HonkPolicyBody(vm, contentTop, bottomPad(1))
+                            else ProxiesBody(vm, contentTop, bottomPad(1))
+                        2 -> ConnectionsBody(vm, contentTop, bottomPad(2))
+                        3 -> LogsBody(vm, contentTop, bottomPad(3))
+                        4 -> RulesBody(vm, contentTop, bottomPad(4))
+                        else -> SettingsBody(vm, contentTop, bottomPad(5))
+                    }
+                }
             }
         }
     }
@@ -234,29 +338,84 @@ private fun MainChrome(vm: MainViewModel, ms: MainState) {
         // 1.2.7: the touch blocker sits on each page's own header, not on this container. The container is as tall as
         // the tallest neighbour header (Connections has three rows), so it used to swallow taps on the top of the
         // Proxies page's first row of cards.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val w = constraints.maxWidth
-            val cur = pager.currentPage
-            for (i in (cur - 1).coerceAtLeast(0)..(cur + 1).coerceAtMost(5)) {
-                key(i) {
-                    Box(Modifier.fillMaxWidth().offset { IntOffset(((i - pager.currentPage - pager.currentPageOffsetFraction) * w).roundToInt(), 0) }) {
-                        Box(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) {
-                            PageHeader(vm, i) { ms.headerH[i] = it }
+        val wide = vm.winW >= 840
+        val vis = visiblePages(vm)
+        Box(
+            Modifier.fillMaxWidth().padding(end = if (wide) 96.dp else 0.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.widthIn(max = 1024.dp).fillMaxWidth()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val w = constraints.maxWidth
+                    val cur = pager.currentPage
+                    for (pos in (cur - 1).coerceAtLeast(0)..(cur + 1).coerceAtMost(vis.size - 1)) {
+                        key(pos) {
+                            val i = vis[pos]
+                            Box(Modifier.fillMaxWidth().offset { IntOffset(((pos - pager.currentPage - pager.currentPageOffsetFraction) * w).roundToInt(), 0) }) {
+                                Box(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) {
+                                    PageHeader(vm, i) { ms.headerH[i] = it }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
         val motionOn = LocalMotion.current
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = navBottom())) {
+        fun select(pos: Int) {
+            scope.launch {
+                if (pos != pager.currentPage) {
+                    if (motionOn) pager.animateScrollToPage(pos) else pager.scrollToPage(pos)
+                }
+            }
+        }
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .padding(start = 14.dp, end = if (wide) 110.dp else 14.dp, bottom = navBottom()),
+        ) {
             AnimatedVisibility(vm.connState == ConnState.Failed && vm.tab != 5, enter = Motion.revealEnter(motionOn), exit = Motion.fadeExit(motionOn)) {
                 FailBanner(vm)
             }
-            BottomBar(vm, pager, ms.sweepKey) { i ->
-                scope.launch {
-                    if (i != pager.currentPage) {
-                        if (motionOn) pager.animateScrollToPage(i) else pager.scrollToPage(i)
-                    }
+            if (!wide) BottomBar(vm, pager, ms.sweepKey) { pos -> select(pos) }
+        }
+        if (wide) RightRail(vm, pager) { pos -> select(pos) }
+    }
+}
+
+/** 1.5.11: wide layout right rail navigation (96 dp, icon + label, hover highlight). */
+@Composable
+private fun RightRail(vm: MainViewModel, pager: PagerState, onSelect: (Int) -> Unit) {
+    val p = LocalPal.current
+    val vis = visiblePages(vm)
+    val selPos = pager.targetPage
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            Modifier.width(96.dp).padding(end = 10.dp)
+                .glass(GlassKind.Bar, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp)).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            vis.forEachIndexed { pos, id ->
+                val on = pos == selPos
+                val src = remember(id) { MutableInteractionSource() }
+                val hovered by src.collectIsHoveredAsState()
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(
+                            when {
+                                on && !vm.navLight -> p.accentSoft
+                                hovered -> p.chip
+                                else -> Color.Transparent
+                            },
+                        )
+                        .hoverable(src)
+                        .clickable(src, null) { onSelect(pos) }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(TABS[id].icon, tabTitle(vm, id), Modifier.size(22.dp),
+                        tint = if (on) p.accentUi else p.text)
+                    AutoSizeLabel(tabTitle(vm, id), on, if (on) p.accent else p.text)
                 }
             }
         }
@@ -272,7 +431,7 @@ private fun PageHeader(vm: MainViewModel, i: Int, onHeight: (Dp) -> Unit) {
             if (label.isNotEmpty()) HeaderStatus("", vm.connState, label)
             else HeaderStatus(t("overview"), vm.connState, vm.active?.let { "${it.host}:${it.port}" } ?: t("not_connected"), vm.version)
         }
-        1 -> GlassHeader(onHeight = onHeight) { ProxiesHeader(vm) }
+        1 -> GlassHeader(onHeight = onHeight) { if (vm.isHonk) HonkPolicyHeader(vm) else ProxiesHeader(vm) }
         2 -> GlassHeader(onHeight = onHeight) { ConnectionsHeader(vm) }
         3 -> GlassHeader(onHeight = onHeight) { LogsHeader(vm) }
         4 -> GlassHeader(onHeight = onHeight) { RulesHeader(vm) }
@@ -292,7 +451,10 @@ private fun FailBanner(vm: MainViewModel) {
     ) {
         Icon(Icons.Outlined.ErrorOutline, null, tint = p.bad, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(t("backend_failed_banner", vm.connError ?: ""), Modifier.weight(1f), color = p.bad, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            t("conn_banner_failed") + if (vm.connRetryInSec > 0) " · " + t("conn_auto_retry_in", vm.connRetryInSec) else "",
+            Modifier.weight(1f), color = p.bad, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         TextButton({ vm.retry() }) { Text(t("retry"), color = p.text, maxLines = 1) }
     }
 }
@@ -333,13 +495,16 @@ private fun BottomBar(vm: MainViewModel, pager: PagerState, sweepKey: Int, onSel
                 (fadeIn(tween(Motion.ms(Motion.BASE, motionOn))) + scaleIn(initialScale = 0.6f, animationSpec = tween(Motion.ms(Motion.BASE, motionOn)))) togetherWith
                     (fadeOut(tween(Motion.ms(Motion.FAST, motionOn))) + scaleOut(targetScale = 0.6f, animationSpec = tween(Motion.ms(Motion.FAST, motionOn))))
             }, label = "bar") { c ->
+                val vis = visiblePages(vm)
                 if (c) {
                     Box(Modifier.size(DOT), contentAlignment = Alignment.Center) {
-                        Icon(TABS[sel.coerceIn(0, 5)].icon, null, Modifier.size(24.dp), tint = p.accentUi)
+                        Icon(TABS[vis.getOrElse(sel.coerceIn(0, vis.size - 1)) { 0 }].icon, null, Modifier.size(24.dp), tint = p.accentUi)
                     }
                 } else {
                     Row(Modifier.requiredWidth(full).fillMaxHeight().padding(6.dp)) {
-                        TABS.forEachIndexed { i, tab ->
+                        vis.forEachIndexed { pos, id ->
+                            val tab = TABS[id]
+                            val i = pos
                             val on = i == sel
                             Column(
                                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(34.dp))
@@ -350,8 +515,8 @@ private fun BottomBar(vm: MainViewModel, pager: PagerState, sweepKey: Int, onSel
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 // 1.2.7: icon and label sit tight together (no spacer, label without font padding)
-                                Icon(tab.icon, t(tab.title), Modifier.size(22.dp), tint = if (on) p.accentUi else p.text)
-                                AutoSizeLabel(t(tab.title), on, if (on) p.accent else p.text)
+                                Icon(tab.icon, tabTitle(vm, id), Modifier.size(22.dp), tint = if (on) p.accentUi else p.text)
+                                AutoSizeLabel(tabTitle(vm, id), on, if (on) p.accent else p.text)
                             }
                         }
                     }
@@ -393,6 +558,48 @@ private fun AutoSizeLabel(text: String, bold: Boolean, color: Color) {
         ),
         onTextLayout = { if (it.hasVisualOverflow && size > 8f) size -= 0.5f },
     )
+}
+
+/** 1.5.16/1.5.18: one-time delayed recommendation (3 days + 3 launches), labelled as such. */
+@Composable
+private fun PromoDialog(vm: MainViewModel) {
+    val p = LocalPal.current
+    fun open() {
+        vm.markPromoDone()
+        when (vm.openMimiSsh()) {
+            1 -> vm.toast(t("mimissh_open_web"))
+            2 -> vm.toast(t("mimissh_open_failed"))
+        }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { vm.markPromoDone() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Surface(
+                Modifier.width(if (maxWidth >= 700.dp) 520.dp else maxWidth * 0.92f),
+                shape = RoundedCornerShape(18.dp), color = p.solidCard,
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(t("mimissh_recommended"), fontSize = 12.sp, color = p.subtle)
+                    Text(t("mimissh_title"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                        color = p.text, modifier = Modifier.padding(top = 4.dp))
+                    Text(t("mimissh_sub"), fontSize = 13.sp, color = p.subtle, modifier = Modifier.padding(top = 2.dp))
+                    Text(t("mimissh_body"), fontSize = 14.sp, lineHeight = 21.sp, color = p.text,
+                        modifier = Modifier.padding(top = 10.dp))
+                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button({ open() }, colors = primaryButtonColors()) { Text(t("mimissh_download"), maxLines = 1) }
+                        Button(
+                            { open() },
+                            colors = ButtonDefaults.buttonColors(containerColor = p.chip, contentColor = p.text),
+                        ) { Text(t("mimissh_rate"), maxLines = 1) }
+                        Spacer(Modifier.weight(1f))
+                        TextButton({ vm.markPromoDone() }) { Text(t("later")) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** First launch: no network requests before consent; declining exits the app. */
@@ -446,25 +653,6 @@ fun AppIcon(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size / 4))) {
         Image(painterResource(R.drawable.ic_launcher_bg), null, Modifier.requiredSize(size * 1.5f), contentScale = ContentScale.Crop)
         Image(painterResource(R.drawable.ic_launcher_fg), null, Modifier.requiredSize(size * 1.5f).align(Alignment.Center))
-    }
-}
-
-@Composable
-private fun SetupScreen(vm: MainViewModel) {
-    val p = LocalPal.current
-    Box(Modifier.fillMaxSize().background(p.bg).systemBarsPadding().imePadding()) {
-        Column(Modifier.fillMaxSize().bounceScroll(rememberScrollState()).padding(20.dp)) {
-            Spacer(Modifier.height(40.dp))
-            Icon(Icons.AutoMirrored.Outlined.Send, null, Modifier.size(56.dp), tint = p.accentUi)
-            Spacer(Modifier.height(16.dp))
-            Text(t("setup_title"), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = p.text)
-            Spacer(Modifier.height(6.dp))
-            Text(t("setup_desc"), fontSize = 14.sp, color = p.subtle)
-            Spacer(Modifier.height(24.dp))
-            Card0(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) { BackendForm(vm, Backend(vm.newBackendId())) }
-            }
-        }
     }
 }
 

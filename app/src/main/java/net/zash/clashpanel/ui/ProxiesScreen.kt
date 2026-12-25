@@ -41,7 +41,8 @@ fun ProxiesHeader(vm: MainViewModel) {
             Spacer(Modifier.height(6.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchBox(ui.proxyQuery, { ui.proxyQuery = it }, if (ui.proxyTab == 0) t("search_groups") else t("search_providers"), Modifier.weight(1f), dense = true)
+            SearchBox(ui.proxyQuery, { ui.proxyQuery = it }, if (ui.proxyTab == 0) t("search_groups") else t("search_providers"), Modifier.weight(1f), dense = true,
+                focusTick = vm.searchFocusTick, focusActive = vm.tab == 1)
             Spacer(Modifier.width(6.dp))
             Box {
                 RoundIconButton(Icons.Outlined.Tune, dense = true) { menu = true }
@@ -72,11 +73,8 @@ private fun TestProgressBar(vm: MainViewModel) {
         exit = Motion.fadeExit(motionOn),
     ) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(vm.testCurrent, Modifier.weight(1f), fontSize = 11.sp, color = ex.subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val pct = if (total > 0) done * 100 / total else 0
-                Text("$done/$total · $pct%", fontSize = 11.sp, color = ex.subtle, maxLines = 1)
-            }
+            // 1.5.6: progress shows only the percentage
+            Text("${done * 100 / total}%", fontSize = 11.sp, color = ex.subtle, modifier = Modifier.align(androidx.compose.ui.Alignment.End))
             Spacer(Modifier.height(4.dp))
             val frac by animateFloatAsState(
                 targetValue = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f,
@@ -103,7 +101,9 @@ fun ProxiesBody(vm: MainViewModel, top: Dp, bottom: Dp) {
         val groups = vm.groups.filter { g -> match(g.name) || g.all.any { match(it) } }
             .let { l -> if (vm.showGlobal) l else l.filter { it.name != "GLOBAL" } }
         if (groups.isEmpty()) {
-            ScrollableEmpty(top, bottom + 14.dp, if (vm.proxiesLoading) t("loading") else t("no_data"))
+            if (vm.connState != net.zash.clashpanel.ConnState.Connected) {
+                Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top)) { ConnStateCard(vm) }
+            } else ScrollableEmpty(top, bottom + 14.dp, if (vm.proxiesLoading) t("loading") else t("no_data"))
         } else {
             val state = rememberLazyGridState()
             LazyVerticalGrid(
@@ -184,7 +184,9 @@ private fun GroupCard(vm: MainViewModel, g: Proxy, onClick: () -> Unit) {
     val url = vm.groupTestUrl(g)
     val alive = g.all.count { vm.delayOf(it, url) > 0 }
     val testing = vm.testing[g.name] == true
-    Card0(Modifier.fillMaxWidth(), onClick = onClick) {
+    var menu by remember(g.name) { mutableStateOf(false) }
+    Box {
+    Card0(Modifier.fillMaxWidth().secondaryClick { menu = true }, onClick = onClick) {
         Column(Modifier.padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -207,6 +209,14 @@ private fun GroupCard(vm: MainViewModel, g: Proxy, onClick: () -> Unit) {
                 LatencyBadge(vm.delayOf(g.name, url), vm.lowLatency, vm.mediumLatency, testing) { vm.testGroup(g) }
             }
         }
+    }
+    DropdownMenu(menu, { menu = false }) {
+        DropdownMenuItem(
+            text = { Text(t("honk_probe")) },
+            leadingIcon = { Icon(Icons.Outlined.Bolt, null) },
+            onClick = { menu = false; vm.testGroup(g) },
+        )
+    }
     }
 }
 
@@ -245,8 +255,11 @@ private fun GroupDetail(vm: MainViewModel, g: Proxy, query: String) {
                 val sel = g.now == n
                 val d = vm.delayOf(n, url)
                 val border = if (sel) ex.accentUi else androidx.compose.ui.graphics.Color.Transparent
+                var nodeMenu by remember(n) { mutableStateOf(false) }
+                Box {
                 Card0(
-                    Modifier.fillMaxWidth().border(2.dp, border, RoundedCornerShape(18.dp)),
+                    Modifier.fillMaxWidth().border(2.dp, border, RoundedCornerShape(18.dp))
+                        .secondaryClick { nodeMenu = true },
                     onClick = { if (selectable) vm.select(g, n) },
                 ) {
                     Column(Modifier.padding(12.dp)) {
@@ -268,6 +281,22 @@ private fun GroupDetail(vm: MainViewModel, g: Proxy, query: String) {
                             }
                         }
                     }
+                }
+                DropdownMenu(nodeMenu, { nodeMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(t("honk_switch")) },
+                        leadingIcon = { Icon(Icons.Outlined.Check, null) },
+                        onClick = { nodeMenu = false; if (selectable) vm.select(g, n) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(t("honk_probe")) },
+                        leadingIcon = { Icon(Icons.Outlined.Bolt, null) },
+                        onClick = {
+                            nodeMenu = false
+                            if (p?.isGroup == true) vm.testGroup(p) else vm.testNode(n, url)
+                        },
+                    )
+                }
                 }
             }
         }
